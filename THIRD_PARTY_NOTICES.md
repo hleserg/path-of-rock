@@ -10,6 +10,9 @@
 | Spectral | 2.005 | SIL OFL 1.1, [текст](licenses/Spectral-OFL.txt). |
 | Spectral SC | 2.005 | SIL OFL 1.1, [текст](licenses/Spectral-SC-OFL.txt). |
 | PT Mono | Версия встроена в TTF | SIL OFL 1.1, [текст](licenses/PT-Mono-OFL.txt). |
+| Golos Text | Статические TTF 400–700 | SIL OFL 1.1, [текст](licenses/Golos-Text-OFL.txt). |
+| pdf-lib | 1.17.1 | MIT, [текст](licenses/pdf-lib-1.17.1-MIT.txt). |
+| @pdf-lib/fontkit | 1.1.1 | MIT, [текст](licenses/pdf-lib-fontkit-1.1.1-MIT.txt). |
 | game-icons.net | Встроенные SVG | CC BY 3.0, [атрибуция и ссылки](licenses/Game-Icons-CC-BY-3.0.txt). |
 
 ## Иконки

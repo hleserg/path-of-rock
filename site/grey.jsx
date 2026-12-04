@@ -1,349 +1,716 @@
-/* grey.jsx — страница «Серый»: спросить волю бога-камня (бросок камня, 3 исхода)
-   + быстрые проверки 3d6. Главная фишка персонажа. */
+/* grey.jsx — вкладка «Серый»: гадание на камне («Тяжесть тишины»),
+   согласованные ракурсы Серого, однопоточная машина состояний анимации,
+   быстрые проверки Воли/Бесстрашия и бросок 3d6. */
 
-const TONE = {
-  ok:   { color: 'var(--ok)',       glow: '0 0 0 2px var(--ok-lo), 0 0 26px rgba(138,148,80,.5)',  chip: '#46512a' },
-  warn: { color: 'var(--warn)',     glow: '0 0 0 2px var(--ember), 0 0 26px rgba(240,178,74,.55)', chip: 'var(--rust-deep)' },
-  fail: { color: 'var(--danger)',   glow: '0 0 0 2px var(--danger-lo), 0 0 26px rgba(192,67,47,.5)', chip: 'var(--danger)' },
-  mute: { color: 'var(--ash)',      glow: '0 0 0 rgba(0,0,0,0)',                                   chip: '#5c5650' },
+const STONE_IMAGES = {
+  idle: 'assets/stone-flat.png',
+  flat: 'assets/stone-flat.png',
+  edge: 'assets/stone-edge.png',
+  mute: 'assets/stone-mute.png',
+  roll: 'assets/stone-roll.png',
 };
 
-const GreyPage = ({ roll, state, patch }) => {
+const OMEN_TONE = {
+  ok:   { color: 'var(--ok)',        dot: '#89A682' },
+  warn: { color: 'var(--warn)',      dot: '#C79F65' },
+  mute: { color: 'var(--fg-muted)',  dot: '#ADB5B4' },
+  fail: { color: 'var(--danger-hi)', dot: '#CE7B6B' },
+};
+
+function prefersReducedMotionNow() {
+  return typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControllerRef }) => {
   const omens = window.STONE_OMENS;
-  const [phase, setPhase] = React.useState('idle'); // idle | rolling | landed
-  const [omen, setOmen] = React.useState(null);
-  const [line, setLine] = React.useState('');
   const [target, setTarget] = React.useState('');
-  const timer = React.useRef(null);
-  const watchdog = React.useRef(null);
-  const settledRef = React.useRef(true);
+  const [stagePhase, setStagePhase] = React.useState(() =>
+    omenSession.status === 'result' ? 'result' : 'idle'
+  ); // idle | picking | falling | settling | result
+  const [displayPose, setDisplayPose] = React.useState(() =>
+    omenSession.omen ? omenSession.omen.id : 'idle'
+  );
+  const [brokenImgs, setBrokenImgs] = React.useState({});
+
   const stoneRef = React.useRef(null);
   const shadowRef = React.useRef(null);
   const rafRef = React.useRef(null);
+  const watchdogRef = React.useRef(null);
+  const activeRunRef = React.useRef(null); // { runId, omen, line }
 
-  const away = state.thrown || (state.conds && state.conds.lost);
+  const away = Boolean(state.thrown || (state.conds && state.conds.lost));
 
-  // rAF-движок: иммунен к системному «масштабу анимаций» Android/iOS
-  const runRAF = (duration, frame, done) => {
+  // Предзагрузка ракурсов для мгновенной смены в полёте (без блокировки интерфейса)
+  React.useEffect(() => {
+    const urls = ['assets/ground-bg.png', ...Object.values(STONE_IMAGES)];
+    const unique = Array.from(new Set(urls));
+    unique.forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+  }, []);
+
+  const resetVisuals = React.useCallback((poseId) => {
+    const el = stoneRef.current;
+    const sh = shadowRef.current;
+    if (el) {
+      if (poseId === 'roll') {
+        el.style.transform = 'translateX(128px) translateY(8px) rotate(32deg)';
+        el.style.opacity = '0.28';
+        el.style.filter = 'drop-shadow(0 8px 14px rgba(0, 0, 0, 0.45))';
+      } else {
+        el.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+        el.style.opacity = '1';
+        el.style.filter = 'drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55))';
+      }
+    }
+    if (sh) {
+      if (poseId === 'roll') {
+        sh.style.transform = 'translateX(calc(-50% + 112px)) scaleX(0.55)';
+        sh.style.opacity = '0.25';
+      } else if (poseId === 'edge') {
+        sh.style.transform = 'translateX(-50%) scaleX(0.82)';
+        sh.style.opacity = '0.86';
+      } else {
+        sh.style.transform = 'translateX(-50%) scaleX(1)';
+        sh.style.opacity = '0.88';
+      }
+    }
+  }, []);
+
+  // Идемпотентное завершение конкретного запуска (устаревшие callbacks игнорируются)
+  const finishRun = React.useCallback((runId, pickedOmen, pickedLine) => {
+    const ctrl = omenControllerRef.current;
+    if (ctrl.runId !== runId) return;
+    if (ctrl.settledRunId === runId) return;
+
+    ctrl.settledRunId = runId;
+    ctrl.inFlight = false;
+    activeRunRef.current = null;
+
     cancelAnimationFrame(rafRef.current);
-    const t0 = performance.now();
-    const step = (now) => {
-      const p = Math.min(1, (now - t0) / duration);
-      frame(p);
-      if (p < 1) rafRef.current = requestAnimationFrame(step);
-      else if (done) done();
+    clearTimeout(watchdogRef.current);
+
+    setDisplayPose(pickedOmen.id);
+    setStagePhase('result');
+    resetVisuals(pickedOmen.id);
+
+    const announcement = `Как лёг: Камень ${pickedOmen.land}. Кабан толкует: ${pickedOmen.verdict}. ${pickedLine}`;
+    setOmenSession({
+      status: 'result',
+      omen: pickedOmen,
+      line: pickedLine,
+      runId,
+      announcement,
+    });
+  }, [omenControllerRef, resetVisuals, setOmenSession]);
+
+  // Синхронизация визуального вида при монтировании / возврате на вкладку
+  React.useEffect(() => {
+    const ctrl = omenControllerRef.current;
+    if (omenSession.status === 'rolling' && omenSession.omen) {
+      // Если анимация была прервана уходом со вкладки — сразу показываем уже выбранный исход
+      finishRun(omenSession.runId, omenSession.omen, omenSession.line);
+      return;
+    }
+    if (omenSession.status === 'result' && omenSession.omen) {
+      setDisplayPose(omenSession.omen.id);
+      setStagePhase('result');
+      resetVisuals(omenSession.omen.id);
+    } else if (omenSession.status === 'idle' && !ctrl.inFlight) {
+      setDisplayPose('idle');
+      setStagePhase('idle');
+      resetVisuals('idle');
+    }
+  }, [omenSession.status, omenSession.runId, omenSession.omen, omenSession.line, omenControllerRef, finishRun, resetVisuals]);
+
+  // При скрытии вкладки браузера, смене prefers-reduced-motion или размонтировании:
+  // прекращаем анимацию и фиксируем уже выбранный исход без повторного броска
+  React.useEffect(() => {
+    const settleIfActive = () => {
+      const act = activeRunRef.current;
+      if (act) finishRun(act.runId, act.omen, act.line);
     };
-    rafRef.current = requestAnimationFrame(step);
-  };
-  const setStone = (tf, op) => {
-    const el = stoneRef.current; if (!el) return;
-    el.style.transform = tf;
-    if (op != null) el.style.opacity = op;
-  };
-  const setShadow = (tf, op) => {
-    const el = shadowRef.current; if (!el) return;
-    if (tf != null) el.style.transform = tf;
-    if (op != null) el.style.opacity = op;
+
+    const onVisibility = () => {
+      if (document.hidden) settleIfActive();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    let mq = null;
+    const onMotionChange = (e) => {
+      if (e.matches) settleIfActive();
+    };
+    if (typeof window.matchMedia === 'function') {
+      mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onMotionChange);
+      else if (typeof mq.addListener === 'function') mq.addListener(onMotionChange);
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (mq) {
+        if (typeof mq.removeEventListener === 'function') mq.removeEventListener('change', onMotionChange);
+        else if (typeof mq.removeListener === 'function') mq.removeListener(onMotionChange);
+      }
+      settleIfActive();
+      cancelAnimationFrame(rafRef.current);
+      clearTimeout(watchdogRef.current);
+    };
+  }, [finishRun]);
+
+  const animateStone = (runId, pickedOmen, pickedLine) => {
+    const t0 = performance.now();
+    const LIFT_END = 100;
+    const DROP_END = 280;
+    const SETTLE_END = 520;
+    let swappedPose = false;
+
+    const frame = (now) => {
+      if (omenControllerRef.current.runId !== runId || omenControllerRef.current.settledRunId === runId) {
+        return;
+      }
+      if (prefersReducedMotionNow() || document.hidden) {
+        finishRun(runId, pickedOmen, pickedLine);
+        return;
+      }
+
+      const elapsed = now - t0;
+      const el = stoneRef.current;
+      const sh = shadowRef.current;
+
+      if (elapsed < LIFT_END) {
+        // 0–100 мс: короткое поднятие, небольшой поворот, без зависания
+        const p = elapsed / LIFT_END;
+        const ease = 1 - Math.pow(1 - p, 2);
+        const y = -34 * ease;
+        const rot = -8.5 * ease;
+        if (el) {
+          el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg)`;
+          el.style.opacity = '1';
+          el.style.filter = 'drop-shadow(0 16px 20px rgba(0, 0, 0, 0.45))';
+        }
+        if (sh) {
+          sh.style.transform = `translateX(-50%) scaleX(${(1 - 0.28 * ease).toFixed(3)})`;
+          sh.style.opacity = (0.88 - 0.52 * ease).toFixed(2);
+        }
+      } else if (elapsed < DROP_END) {
+        // 100–280 мс: быстрое тяжёлое падение к опоре
+        const p = (elapsed - LIFT_END) / (DROP_END - LIFT_END);
+        const grav = p * p;
+        if (!swappedPose && p >= 0.42) {
+          swappedPose = true;
+          setDisplayPose(pickedOmen.id);
+        }
+        const y = -34 * (1 - grav) + 3 * grav;
+        const rot = -8.5 * (1 - grav) + 2.8 * grav;
+        if (el) {
+          el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg)`;
+          el.style.opacity = '1';
+          el.style.filter = 'drop-shadow(0 8px 14px rgba(0, 0, 0, 0.58))';
+        }
+        if (sh) {
+          const sx = 0.72 + 0.32 * grav;
+          sh.style.transform = `translateX(-50%) scaleX(${sx.toFixed(3)})`;
+          sh.style.opacity = (0.36 + 0.56 * grav).toFixed(2);
+        }
+      } else if (elapsed < SETTLE_END) {
+        // 280–520 мс: один короткий тяжёлый качок с затуханием и полная остановка
+        if (!swappedPose) {
+          swappedPose = true;
+          setDisplayPose(pickedOmen.id);
+        }
+        setStagePhase((cur) => (cur === 'settling' ? cur : 'settling'));
+        const p = (elapsed - DROP_END) / (SETTLE_END - DROP_END);
+        const damp = Math.exp(-4.2 * p);
+
+        if (pickedOmen.id === 'roll') {
+          const prog = Math.pow(p, 1.18);
+          const tx = prog * 128;
+          const ty = prog * 8;
+          const rot = prog * 32;
+          const op = p > 0.55 ? 1 - ((p - 0.55) / 0.45) * 0.72 : 1;
+          if (el) {
+            el.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotate(${rot.toFixed(1)}deg)`;
+            el.style.opacity = op.toFixed(2);
+          }
+          if (sh) {
+            sh.style.transform = `translateX(calc(-50% + ${(prog * 112).toFixed(1)}px)) scaleX(${(1 - prog * 0.45).toFixed(2)})`;
+            sh.style.opacity = Math.max(0.25, 0.9 - prog * 0.65).toFixed(2);
+          }
+        } else if (pickedOmen.id === 'edge') {
+          const rock = Math.sin(p * Math.PI * 1.65) * 4.4 * damp;
+          const tx = Math.sin(p * Math.PI) * 2.5 * damp;
+          const ty = (1 - p) * 2.2 * damp;
+          if (el) {
+            el.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotate(${rock.toFixed(2)}deg)`;
+            el.style.opacity = '1';
+          }
+          if (sh) {
+            sh.style.transform = `translateX(-50%) scaleX(${(1.02 - 0.2 * p).toFixed(3)})`;
+            sh.style.opacity = '0.86';
+          }
+        } else if (pickedOmen.id === 'mute') {
+          // Глухой короткий стук, затем краткое потускнение — «просто камень»
+          const ty = (1 - p) * 2.5 * damp;
+          const dim = Math.sin(p * Math.PI);
+          if (el) {
+            el.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0) rotate(0deg)`;
+            el.style.opacity = '1';
+            el.style.filter = `drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55)) saturate(${(1 - 0.45 * dim).toFixed(2)}) brightness(${(1 - 0.14 * dim).toFixed(2)})`;
+          }
+          if (sh) {
+            sh.style.transform = 'translateX(-50%) scaleX(1)';
+            sh.style.opacity = '0.88';
+          }
+        } else {
+          // flat: тяжёлый одиночный качок и плотная посадка
+          const rock = Math.sin(p * Math.PI * 1.45) * 2.6 * damp;
+          const ty = (1 - p) * 2.6 * damp;
+          if (el) {
+            el.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0) rotate(${rock.toFixed(2)}deg)`;
+            el.style.opacity = '1';
+          }
+          if (sh) {
+            sh.style.transform = `translateX(-50%) scaleX(${(1.04 - 0.04 * p).toFixed(3)})`;
+            sh.style.opacity = '0.88';
+          }
+        }
+      } else {
+        // 520 мс: движение завершено, 520–680 мс — плавное появление текста (160 мс в CSS)
+        finishRun(runId, pickedOmen, pickedLine);
+        return;
+      }
+
+      rafRef.current = requestAnimationFrame(frame);
+    };
+
+    rafRef.current = requestAnimationFrame(frame);
   };
 
-  const landAnim = (o) => {
-    if (o.id === 'flat') {
-      runRAF(480, (p) => {
-        const sy = p < .6 ? 1 - (p / .6) * .16 : .84 + ((p - .6) / .4) * .06;
-        const sx = p < .6 ? 1 + (p / .6) * .08 : 1.08 - ((p - .6) / .4) * .04;
-        setStone(`scaleY(${sy.toFixed(3)}) scaleX(${sx.toFixed(3)})`);
-      });
-      setShadow('translateX(-50%) scaleX(1.15)', .9);
-    } else if (o.id === 'edge') {
-      runRAF(560, (p) => {
-        const e = 1 - Math.pow(1 - p, 2);
-        const rot = p < .45 ? (e / .82) * 34 : 34 - ((p - .45) / .55) * 8;
-        const tx = 6 + Math.sin(p * Math.PI) * 3;
-        setStone(`rotate(${rot.toFixed(1)}deg) translateX(${tx.toFixed(1)}px)`);
-      });
-      setShadow('translateX(calc(-50% + 6px)) scaleX(.7)', null);
-    } else if (o.id === 'mute') {
-      // лёг никак — глухо осел плашмя и замер, око не зажглось
-      runRAF(420, (p) => {
-        const sy = p < .5 ? 1 - (p / .5) * .07 : .93 + ((p - .5) / .5) * .05;
-        setStone(`scaleY(${sy.toFixed(3)}) scaleX(${(2 - sy).toFixed(3)})`);
-      }, () => {
-        // «просто камень»: обесцвечивание + потускнение и возврат — вспышка страха Кабана
-        const el = stoneRef.current;
-        runRAF(1100, (pp) => {
-          const k = Math.sin(Math.min(1, pp) * Math.PI); // 0→1→0
-          if (el) el.style.filter = `grayscale(${k.toFixed(2)}) brightness(${(1 - k * 0.3).toFixed(2)})`;
-        }, () => { if (el) el.style.filter = 'none'; });
-      });
-      setShadow('translateX(-50%) scaleX(1.06)', .8);
-    } else { // roll — укатился
-      runRAF(820, (p) => {
-        const e = Math.pow(p, 1.4);
-        setStone(`translateX(${(e * 150).toFixed(1)}px) rotate(${(e * 420).toFixed(0)}deg)`, p > .7 ? (1 - (p - .7) / .3).toFixed(2) : 1);
-        setShadow(`translateX(calc(-50% + ${(e * 120).toFixed(0)}px)) scaleX(${(1 - e * .5).toFixed(2)})`, p > .7 ? (1 - (p - .7) / .3).toFixed(2) : 1);
-      });
+  // Единый обработчик броска (и кнопка, и тап по камню)
+  const ask = () => {
+    const ctrl = omenControllerRef.current;
+    // Синхронная блокировка до вызова генератора
+    if (ctrl.inFlight || away) return;
+    ctrl.inFlight = true;
+
+    const prevSession = omenSession;
+    const prevPose = displayPose;
+    const prevStage = stagePhase;
+
+    setStagePhase('picking');
+
+    let pickedOmen;
+    let pickedLine;
+    try {
+      pickedOmen = window.pickOmen
+        ? window.pickOmen(omens)
+        : omens[Math.floor(Math.random() * omens.length)];
+      if (!pickedOmen || !pickedOmen.id || !Array.isArray(pickedOmen.lines) || pickedOmen.lines.length === 0) {
+        throw new Error('Некорректный исход гадания');
+      }
+      pickedLine = pickedOmen.lines[Math.floor(Math.random() * pickedOmen.lines.length)];
+    } catch (err) {
+      // Ошибка выбора: вернуть предыдущее стабильное состояние без автоповтора
+      ctrl.inFlight = false;
+      setStagePhase(prevStage);
+      setDisplayPose(prevPose);
+      setOmenSession(prevSession);
+      return;
+    }
+
+    const nextRunId = ctrl.runId + 1;
+    ctrl.runId = nextRunId;
+    activeRunRef.current = { runId: nextRunId, omen: pickedOmen, line: pickedLine };
+
+    // При уменьшенном движении или скрытой вкладке сразу фиксируем исход
+    if (prefersReducedMotionNow() || document.hidden) {
+      finishRun(nextRunId, pickedOmen, pickedLine);
+      return;
+    }
+
+    setStagePhase('falling');
+    setOmenSession({
+      status: 'rolling',
+      omen: pickedOmen,
+      line: pickedLine,
+      runId: nextRunId,
+      announcement: omenSession.announcement,
+    });
+
+    // Страховочный таймер на случай сбоя rAF
+    clearTimeout(watchdogRef.current);
+    watchdogRef.current = setTimeout(() => {
+      finishRun(nextRunId, pickedOmen, pickedLine);
+    }, 950);
+
+    try {
+      animateStone(nextRunId, pickedOmen, pickedLine);
+    } catch (err) {
+      finishRun(nextRunId, pickedOmen, pickedLine);
     }
   };
 
-  const tumble = (done) => {
-    runRAF(1000, (p) => {
-      const e = 1 - Math.pow(1 - p, 2);          // easeOut
-      const rot = e * 360;
-      const y = -46 * (1 - e) - Math.abs(Math.sin(p * Math.PI * 2.5)) * 9 * (1 - p);
-      setStone(`translateY(${y.toFixed(1)}px) rotate(${rot.toFixed(0)}deg)`, 1);
-    }, done);
-  };
-
-  const ask = () => {
-    if (phase === 'rolling' || away) return;
-    clearTimeout(timer.current);
-    clearTimeout(watchdog.current);
-    cancelAnimationFrame(rafRef.current);
-    const o = window.pickOmen ? window.pickOmen(omens) : omens[Math.floor(Math.random() * omens.length)];
-    settledRef.current = false;
-    setPhase('rolling'); setOmen(o); setLine('');
-    setShadow('translateX(-50%)', .6);
-    const settle = () => {
-      if (settledRef.current) return;        // сработать строго один раз
-      settledRef.current = true;
-      clearTimeout(watchdog.current);
-      cancelAnimationFrame(rafRef.current);
-      setPhase('landed');
-      setLine(o.lines[Math.floor(Math.random() * o.lines.length)]);
-      landAnim(o);
-    };
-    // сторож: setTimeout срабатывает даже на свёрнутой странице (в отличие от rAF),
-    // поэтому камень не зависнет в «падает…», если приложение свернули посреди кувырка.
-    watchdog.current = setTimeout(settle, 2400);
-    tumble(settle);
-  };
   const fetchLocal = () => {
-    clearTimeout(timer.current); clearTimeout(watchdog.current); cancelAnimationFrame(rafRef.current);
-    settledRef.current = true;
-    setStone('', 1); setShadow('translateX(-50%)', .6);
-    setPhase('idle'); setOmen(null); setLine('');
+    const ctrl = omenControllerRef.current;
+    ctrl.runId += 1;
+    ctrl.settledRunId = ctrl.runId;
+    ctrl.inFlight = false;
+    activeRunRef.current = null;
+    cancelAnimationFrame(rafRef.current);
+    clearTimeout(watchdogRef.current);
+    setDisplayPose('idle');
+    setStagePhase('idle');
+    resetVisuals('idle');
+    setOmenSession({ status: 'idle', omen: null, line: '', runId: ctrl.runId, announcement: '' });
   };
-  const fetchGrey = () => {
-    clearTimeout(timer.current); clearTimeout(watchdog.current); cancelAnimationFrame(rafRef.current);
-    settledRef.current = true;
-    setStone('', 1); setShadow('translateX(-50%)', .6);
-    patch((s) => ({ thrown: false, conds: { ...s.conds, lost: false } }));
-    setPhase('idle'); setOmen(null); setLine('');
-  };
-  React.useEffect(() => () => { clearTimeout(timer.current); clearTimeout(watchdog.current); cancelAnimationFrame(rafRef.current); }, []);
 
-  const tone = omen ? TONE[omen.tone] : null;
-  const rolledAway = phase === 'landed' && omen && omen.id === 'roll' && !away;
+  const fetchGrey = () => {
+    fetchLocal();
+    patch((s) => ({ thrown: false, conds: { ...s.conds, lost: false } }));
+  };
+
+  const isRolling = omenSession.status === 'rolling' || stagePhase === 'picking' || stagePhase === 'falling' || stagePhase === 'settling';
+  const showResult = !away && omenSession.status === 'result' && Boolean(omenSession.omen);
+  const rolledAway = showResult && omenSession.omen.id === 'roll';
+  const currentOmen = omenSession.omen;
+  const tone = currentOmen ? (OMEN_TONE[currentOmen.tone] || OMEN_TONE.mute) : null;
+
+  const activeStoneSrc = STONE_IMAGES[displayPose] || STONE_IMAGES.idle;
+  const stoneImgBroken = Boolean(brokenImgs[activeStoneSrc]);
+  const bgImgBroken = Boolean(brokenImgs['assets/ground-bg.png']);
+
+  const markImgBroken = (src) => {
+    setBrokenImgs((prev) => (prev[src] ? prev : { ...prev, [src]: true }));
+  };
+
+  const handleStageTap = () => {
+    if (away) {
+      fetchGrey();
+    } else if (rolledAway) {
+      fetchLocal();
+    } else {
+      ask();
+    }
+  };
 
   return (
     <React.Fragment>
-      <Panel title="Спросить Серого" icon="prayer" right="воля божия">
-        <p style={{ margin: '0 0 6px', fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.5 }}>
-          Серый отвечает молчанием. Ты — толкуешь. Урони камень и смотри, как лёг.
-        </p>
+      {/* Заголовок вкладки — как в выбранном макете */}
+      <div style={{ marginBottom: 4 }}>
+        <h1 className="grey-hero-title">Серый</h1>
+        <p className="grey-hero-sub">Спросить и выслушать тишину</p>
+      </div>
 
-        {/* арена камня */}
-        <div style={{
-          position: 'relative', minHeight: 188, margin: '6px 0 10px', borderRadius: 'var(--r-3)',
-          background: 'radial-gradient(120% 90% at 50% 18%, rgba(42,29,19,.06), transparent 60%), var(--paper-1)',
-          boxShadow: 'var(--press-sm)', overflow: 'hidden',
-        }}>
-          {away ? (
-            <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '26px 18px', textAlign: 'center' }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, color: 'var(--danger)', letterSpacing: '.02em', marginBottom: 8, lineHeight: 1.1 }}>Серого нет!</div>
-              <div style={{ fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.5, maxWidth: 290, marginBottom: 16 }}>
-                {state.thrown ? 'Ты метнул бога во врага. Без камня воли не спросишь — сперва догони.' : 'Серый потерян. Кабан стоит столбом и не свой, пока бог не вернётся.'}
-              </div>
-              <button onClick={fetchGrey} style={{
-                border: 0, cursor: 'pointer', borderRadius: 'var(--r-1)', background: 'var(--rust)', color: '#f5e8d2',
-                padding: '12px 20px', fontFamily: 'var(--font-sc)', fontSize: 14, letterSpacing: '.1em', textTransform: 'uppercase',
-                boxShadow: 'inset 0 1px 0 rgba(255,255,255,.18), 0 1px 0 rgba(42,29,19,.25)',
-                display: 'inline-flex', alignItems: 'center', gap: 8,
-              }}>
-                <Icon name="rock" color="f5e8d2" size={18} /> Догнать Серого
-              </button>
-            </div>
-          ) : (
-          <React.Fragment>
-          {/* тень-грунт */}
-          <div ref={shadowRef} style={{
-            position: 'absolute', left: '50%', bottom: 34, width: 96, height: 18, transform: 'translateX(-50%)',
-            background: 'radial-gradient(50% 50% at 50% 50%, rgba(42,29,19,.32), transparent 70%)', borderRadius: '50%',
-          }} />
-          {/* камень */}
-          <button ref={stoneRef} onClick={ask} aria-label="Уронить Серого" style={{
-            position: 'absolute', left: '50%', top: 38, width: 108, height: 108, marginLeft: -54,
-            border: 0, background: 'transparent', cursor: phase === 'rolling' ? 'default' : 'pointer', padding: 0,
-            willChange: 'transform',
-            filter: phase === 'landed' && omen && omen.id !== 'mute' ? `drop-shadow(${tone.glow.split(',').pop().trim()})` : 'none',
+      {/* Живая сцена камня на тёмной земле */}
+      <div className="stone-stage">
+        {!bgImgBroken && (
+          <img
+            src="assets/ground-bg.png"
+            alt=""
+            aria-hidden="true"
+            className="stone-stage-bg"
+            onError={() => markImgBroken('assets/ground-bg.png')}
+          />
+        )}
+
+        {away ? (
+          <div style={{
+            position: 'relative', zIndex: 4, height: '100%',
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+            padding: '20px 24px', textAlign: 'center',
+            background: 'rgba(21, 27, 28, 0.72)',
           }}>
-            <Stone glowing={phase === 'landed' && omen && omen.id !== 'mute'} tone={tone} />
-          </button>
-          </React.Fragment>
-          )}
-        </div>
-
-        {/* вердикт */}
-        <div style={{ textAlign: 'center', minHeight: 62 }}>
-          {away && (
-            <div style={{ fontFamily: 'var(--font-sc)', fontSize: 12, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--danger)' }}>
-              верни бога, чтобы спросить
+            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--danger-hi)', marginBottom: 6 }}>
+              Серого нет
             </div>
-          )}
-          {!away && phase === 'idle' && (
-            <div style={{ fontFamily: 'var(--font-sc)', fontSize: 12, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--ink-3)' }}>
-              нажми на камень — узнай волю
+            <div style={{ fontSize: 15, color: 'var(--fg-muted)', maxWidth: 300, lineHeight: 1.45 }}>
+              {state.thrown
+                ? 'Ты метнул бога во врага. Без камня воли не спросишь — сперва догони.'
+                : 'Серый потерян. Кабан стоит столбом и не свой, пока бог не вернётся.'}
             </div>
-          )}
-          {!away && phase === 'rolling' && (
-            <div style={{ fontFamily: 'var(--font-display)', fontSize: 19, color: 'var(--ink-3)' }}>камень падает…</div>
-          )}
-          {!away && phase === 'landed' && omen && (
-            <React.Fragment>
-              <div style={{ fontFamily: 'var(--font-sc)', fontSize: 12, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--ink-3)' }}>
-                камень {omen.land}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="stone-hit-btn"
+            onClick={handleStageTap}
+            disabled={isRolling}
+            aria-label={rolledAway ? 'Догнать Серого' : 'Спросить Серого — уронить камень'}
+          >
+            {!stoneImgBroken ? (
+              <React.Fragment>
+                <div ref={shadowRef} className="stone-shadow" aria-hidden="true" />
+                <img
+                  ref={stoneRef}
+                  src={activeStoneSrc}
+                  alt={showResult ? `Серый: камень ${currentOmen.land}` : 'Серый лежит на земле'}
+                  className="stone-figure"
+                  draggable="false"
+                  onError={() => markImgBroken(activeStoneSrc)}
+                />
+              </React.Fragment>
+            ) : (
+              /* Безопасный фолбэк при недоступной картинке ракурса — без ложной иллюстрации другого положения */
+              <div style={{
+                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10,
+                padding: '16px 22px', borderRadius: 'var(--r-2)',
+                background: 'rgba(21, 27, 28, 0.84)', border: '1px solid var(--rule)',
+                textAlign: 'center',
+              }}>
+                <Icon name="nav-grey" size={38} color="var(--fg-muted)" />
+                <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--fg)' }}>
+                  {showResult ? `Камень ${currentOmen.land}` : isRolling ? 'Камень падает…' : 'Серый лежит на земле'}
+                </span>
               </div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 23, color: tone.color, margin: '3px 0 5px', letterSpacing: '.02em' }}>
-                {omen.verdict}
-              </div>
-              <div style={{ fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 15, color: 'var(--ink-1)', lineHeight: 1.5, maxWidth: 340, margin: '0 auto' }}>
-                «{line}»
-              </div>
-            </React.Fragment>
-          )}
-        </div>
-
-        <div style={{ marginTop: 14 }}>
-          {away ? (
-            <Btn variant="prim" onClick={fetchGrey} style={{ width: '100%', fontSize: 15, padding: '14px' }}>Догнать и вернуть Серого</Btn>
-          ) : rolledAway ? (
-            <Btn variant="prim" onClick={fetchLocal} style={{ width: '100%', fontSize: 15, padding: '14px' }}>Догнать Серого</Btn>
-          ) : (
-            <Btn variant="prim" onClick={ask} disabled={phase === 'rolling'} style={{ width: '100%', fontSize: 15, padding: '14px' }}>
-              {phase === 'idle' ? 'Узнать волю' : 'Спросить снова'}
-            </Btn>
-          )}
-        </div>
-      </Panel>
-
-      {/* частые проверки — крупные кнопки */}
-      <Panel title="Частые проверки" icon="prayer" right="в один тык">
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button onClick={() => roll('Проверка Воли', 13)} style={bigCheck}>
-            <span style={bigCheckName}>Воля</span>
-            <span style={bigCheckNum}>13</span>
+            )}
           </button>
-          <button onClick={() => roll('Проверка страха (Бесстрашие +4)', 17)} style={bigCheck}>
-            <span style={bigCheckName}>Бесстрашие</span>
-            <span style={bigCheckNum}>17</span>
-          </button>
-        </div>
-        <p style={{ margin: '10px 0 0', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.45 }}>
-          Страх кидаем от Воли с бонусом Бесстрашия (13 + 4). Серый своих в панику не пускает.
-        </p>
-      </Panel>
+        )}
+      </div>
 
-      {/* быстрые проверки */}
-      <Panel title="Бросок 3d6" icon="rolling-dices" right="меньше — лучше">
-        <p style={{ margin: '0 0 12px', fontFamily: 'var(--font-body)', fontSize: 14, color: 'var(--ink-3)' }}>
-          Тыкай навык — брошу за тебя. В GURPS успех, когда сумма ≤ цели.
-        </p>
+      {/* Однократное объявление результата для скринридера */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {omenSession.announcement}
+      </div>
+
+      {/* Блок наблюдения и толкования — фиксированная мин. высота удерживает кнопку на месте */}
+      <div className="omen-readout">
+        {away && (
+          <div style={{ paddingTop: 6 }}>
+            <div style={{ fontSize: 13, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--danger-hi)', fontWeight: 600 }}>
+              Бог не в руках
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--fg)', marginTop: 4 }}>
+              Верни Серого, чтобы спросить
+            </div>
+          </div>
+        )}
+
+        {!away && !isRolling && !showResult && (
+          <div style={{ paddingTop: 6 }}>
+            <div style={{ fontSize: 13, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--fg-muted)', fontWeight: 500 }}>
+              Как лёг
+            </div>
+            <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--fg)', marginTop: 3, lineHeight: 1.18 }}>
+              Серый ждёт в ладони
+            </div>
+            <div style={{ fontSize: 15, color: 'var(--fg-muted)', marginTop: 10, lineHeight: 1.45 }}>
+              Серый отвечает молчанием. Ты — толкуешь. Урони камень и смотри, как лёг.
+            </div>
+          </div>
+        )}
+
+        {!away && isRolling && (
+          <div style={{ paddingTop: 6 }}>
+            <div style={{ fontSize: 13, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--fg-muted)', fontWeight: 500 }}>
+              Как лёг
+            </div>
+            <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--fg-muted)', marginTop: 3, lineHeight: 1.18 }}>
+              Камень падает…
+            </div>
+            <div style={{ fontSize: 15, color: 'var(--fg-faint)', marginTop: 10, lineHeight: 1.45 }}>
+              Слушаем тишину.
+            </div>
+          </div>
+        )}
+
+        {showResult && currentOmen && (
+          <div key={omenSession.runId} className="omen-fade-in">
+            <div style={{ fontSize: 13, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--fg-muted)', fontWeight: 500 }}>
+              Как лёг
+            </div>
+            <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--fg)', marginTop: 3, lineHeight: 1.16 }}>
+              Камень {currentOmen.land}
+            </div>
+
+            <div style={{ marginTop: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px' }}>
+                <span style={{ fontSize: 14, color: 'var(--fg-muted)' }}>Кабан толкует</span>
+                <span style={{ fontSize: 14, fontWeight: 600, color: tone.color }}>
+                  · {currentOmen.verdict}
+                </span>
+              </div>
+              <p style={{ margin: '5px 0 0', fontSize: 16, color: 'var(--fg)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
+                {omenSession.line}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Основная светлая кнопка */}
+      <div style={{ marginTop: 18 }}>
+        {away ? (
+          <Btn variant="prim" size="lg" onClick={fetchGrey} style={{ width: '100%' }}>
+            Догнать и вернуть Серого
+          </Btn>
+        ) : rolledAway ? (
+          <Btn variant="prim" size="lg" onClick={fetchLocal} style={{ width: '100%' }}>
+            Догнать Серого
+          </Btn>
+        ) : (
+          <Btn
+            variant="prim"
+            size="lg"
+            onClick={ask}
+            disabled={isRolling}
+            style={{ width: '100%' }}
+          >
+            {isRolling ? 'Камень падает…' : showResult ? 'Спросить снова' : 'Спросить Серого'}
+          </Btn>
+        )}
+      </div>
+
+      {/* Быстрые проверки Воля 13 | Бесстрашие 17 — как в выбранном макете */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: '1fr 1px 1fr',
+        alignItems: 'stretch',
+        marginTop: 22,
+        paddingTop: 6,
+        paddingBottom: 6,
+      }}>
+        <button
+          type="button"
+          onClick={() => roll('Проверка Воли', 13)}
+          style={quickCheckBtn}
+        >
+          <span style={quickCheckLabel}>Воля</span>
+          <span className="t-num" style={quickCheckVal}>13</span>
+        </button>
+
+        <div style={{ background: 'var(--hairline)', margin: '6px 0' }} aria-hidden="true" />
+
+        <button
+          type="button"
+          onClick={() => roll('Проверка страха (Бесстрашие +4)', 17)}
+          style={{ ...quickCheckBtn, paddingLeft: 20 }}
+        >
+          <span style={quickCheckLabel}>Бесстрашие</span>
+          <span className="t-num" style={quickCheckVal}>17</span>
+        </button>
+      </div>
+      <p style={{ margin: '6px 0 22px', fontSize: 13.5, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
+        Страх бросаем от Воли с бонусом Бесстрашия (13 + 4). Серый своих в панику не пускает.
+      </p>
+
+      {/* Остальные существующие броски 3d6 */}
+      <Section
+        title="Бросок 3d6"
+        subtitle="Нажми навык или характеристику — в GURPS успех при сумме меньше или равной цели."
+        right={<span style={{ fontSize: 13, color: 'var(--fg-muted)' }}>меньше — лучше</span>}
+      >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {window.CHAR.attrs.map((a) => (
-            <button key={a.k} onClick={() => roll('Проверка · ' + a.k, a.roll)} style={skillChip}>
-              {a.k} <b style={{ fontFamily: 'var(--font-mono)', color: 'var(--rust-deep)' }}>{a.roll}</b>
+            <button
+              type="button"
+              key={a.k}
+              onClick={() => roll('Проверка · ' + a.k, a.roll)}
+              style={rollChip}
+            >
+              <span>{a.k}</span>
+              <span className="t-num" style={rollChipNum}>{a.roll}</span>
             </button>
           ))}
           {window.CHAR.derived.filter((d) => d.roll).map((d) => (
-            <button key={d.k} onClick={() => roll('Проверка · ' + d.k, d.roll)} style={skillChip}>
-              {d.k} <b style={{ fontFamily: 'var(--font-mono)', color: 'var(--rust-deep)' }}>{d.roll}</b>
+            <button
+              type="button"
+              key={d.k}
+              onClick={() => roll('Проверка · ' + d.k, d.roll)}
+              style={rollChip}
+            >
+              <span>{d.k}</span>
+              <span className="t-num" style={rollChipNum}>{d.roll}</span>
             </button>
           ))}
           {window.CHAR.skills.map((s) => (
-            <button key={s.name} onClick={() => roll('Навык · ' + s.name, s.lvl)} style={skillChip}>
-              {s.name} <b style={{ fontFamily: 'var(--font-mono)', color: 'var(--rust-deep)' }}>{s.lvl}</b>
+            <button
+              type="button"
+              key={s.name}
+              onClick={() => roll('Навык · ' + s.name, s.lvl)}
+              style={rollChip}
+            >
+              <span>{s.name}</span>
+              <span className="t-num" style={rollChipNum}>{s.lvl}</span>
             </button>
           ))}
         </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+
+        <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
           <input
-            type="number" inputMode="numeric" placeholder="своя цель…"
-            value={target} onChange={(e) => setTarget(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && target) { roll('Цель ' + target, +target); } }}
-            style={fieldStyle}
+            type="number"
+            inputMode="numeric"
+            placeholder="Своя цель…"
+            aria-label="Своя цель для броска 3d6"
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && target) roll('Цель ' + target, +target); }}
+            className="ui-input"
+            style={{ flex: 1 }}
           />
-          <Btn variant="sec" onClick={() => { if (target) roll('Цель ' + target, +target); }}>Бросить</Btn>
+          <Btn
+            variant="sec"
+            onClick={() => { if (target) roll('Цель ' + target, +target); }}
+            disabled={!target}
+          >
+            Бросить
+          </Btn>
         </div>
-      </Panel>
+      </Section>
     </React.Fragment>
   );
 };
 
-// Резной валун — бог Серый. Грани, трещины, мох, и резное «око», что светится по исходу.
-const Stone = ({ glowing, tone }) => {
-  const eye = glowing ? tone.color : '#2e2a24';
-  return (
-    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%' }}>
-      <svg viewBox="0 0 120 116" width="100%" height="100%" style={{ overflow: 'visible' }} aria-hidden="true">
-        <defs>
-          <linearGradient id="stoneFace" x1="18%" y1="14%" x2="86%" y2="92%">
-            <stop offset="0" stopColor="#a89e8d" />
-            <stop offset="48%" stopColor="#7c7568" />
-            <stop offset="100%" stopColor="#494339" />
-          </linearGradient>
-          <radialGradient id="stoneHi" cx="36%" cy="30%" r="55%">
-            <stop offset="0" stopColor="#c2b9a6" stopOpacity=".8" />
-            <stop offset="100%" stopColor="#c2b9a6" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        {/* тело валуна */}
-        <path d="M22,56 C17,37 34,22 55,18 C77,13 99,23 105,45 C111,66 104,88 84,99 C63,110 37,107 25,90 C15,77 18,66 22,56 Z" fill="url(#stoneFace)" stroke="#322d26" strokeWidth="2.4" />
-        {/* блик-грань (свет сверху-слева) */}
-        <path d="M24,54 C20,38 35,24 54,20 C61,33 51,47 41,55 C33,61 28,60 24,54 Z" fill="url(#stoneHi)" />
-        {/* тёмная грань (тень справа-снизу) */}
-        <path d="M104,46 C110,66 103,87 84,98 C75,86 73,69 81,57 C89,47 99,45 104,46 Z" fill="#3f392f" opacity=".5" />
-        {/* трещины */}
-        <path d="M40,30 L52,52 L46,72" fill="none" stroke="#322d26" strokeWidth="1.6" strokeLinecap="round" opacity=".55" />
-        <path d="M92,60 L78,70 L84,86" fill="none" stroke="#322d26" strokeWidth="1.4" strokeLinecap="round" opacity=".4" />
-        {/* мох-лишайник */}
-        <ellipse cx="34" cy="84" rx="9" ry="5" fill="#6f7a4a" opacity=".35" />
-        <ellipse cx="96" cy="36" rx="6" ry="4" fill="#6f7a4a" opacity=".28" />
-        <circle cx="28" cy="46" r="2" fill="#2f2a24" opacity=".4" />
-        <circle cx="70" cy="30" r="1.6" fill="#2f2a24" opacity=".4" />
-        {/* резное ОКО Серого */}
-        <g style={{ transition: 'all 220ms' }}>
-          <path d="M40,62 Q60,47 80,62 Q60,77 40,62 Z" fill="rgba(20,16,12,.34)" stroke="rgba(255,248,235,.22)" strokeWidth="1.4" />
-          <circle cx="60" cy="62" r="8.4" fill="rgba(20,16,12,.5)" />
-          <circle cx="60" cy="62" r="6" fill={eye} opacity={glowing ? .95 : .8} style={{ transition: 'fill 220ms' }} />
-          {glowing && <circle cx="60" cy="62" r="6" fill="none" stroke={eye} strokeWidth="2" opacity=".5" />}
-          <circle cx="57.6" cy="59.6" r="1.8" fill="#e9e1cf" opacity=".7" />
-        </g>
-      </svg>
-    </span>
-  );
+const quickCheckBtn = {
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  justifyContent: 'center',
+  gap: 2,
+  padding: '8px 12px 8px 2px',
+  border: 0,
+  background: 'transparent',
+  cursor: 'pointer',
+  textAlign: 'left',
+  borderRadius: 'var(--r-1)',
 };
 
-const skillChip = {
-  fontFamily: 'var(--font-body)', fontSize: 14, color: 'var(--ink-1)',
-  background: 'var(--paper-1)', border: 0, borderRadius: 'var(--r-pill)',
-  padding: '8px 13px', cursor: 'pointer', boxShadow: 'var(--edge)', lineHeight: 1,
+const quickCheckLabel = {
+  fontSize: 16,
+  fontWeight: 400,
+  color: 'var(--fg-muted)',
+  lineHeight: 1.3,
 };
-const bigCheck = {
-  flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
-  background: 'var(--paper-1)', border: 0, borderRadius: 'var(--r-2)',
-  padding: '14px 8px', cursor: 'pointer', boxShadow: 'var(--edge)',
+
+const quickCheckVal = {
+  fontSize: 38,
+  fontWeight: 700,
+  color: 'var(--fg)',
+  lineHeight: 1.08,
+  letterSpacing: '-0.02em',
 };
-const bigCheckName = {
-  fontFamily: 'var(--font-sc)', fontSize: 12, letterSpacing: '.1em',
-  textTransform: 'uppercase', color: 'var(--ink-2)',
+
+const rollChip = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 7,
+  minHeight: 38,
+  padding: '7px 12px',
+  borderRadius: 'var(--r-1)',
+  border: '1px solid var(--rule)',
+  background: 'var(--surface)',
+  color: 'var(--fg)',
+  fontSize: 14,
+  lineHeight: 1.2,
+  cursor: 'pointer',
 };
-const bigCheckNum = {
-  fontFamily: 'var(--font-mono)', fontSize: 26, lineHeight: 1, color: 'var(--rust-deep)',
-};
-const fieldStyle = {
-  flex: 1, fontFamily: 'var(--font-body)', fontSize: 15, color: 'var(--ink-0)',
-  background: 'var(--paper-0)', border: 0, borderRadius: 'var(--r-1)', padding: '10px 12px',
-  boxShadow: 'var(--press-sm), inset 0 0 0 1px var(--hairline)', minWidth: 0,
+
+const rollChipNum = {
+  fontWeight: 700,
+  color: 'var(--fg-strong)',
 };
 
 Object.assign(window, { GreyPage });

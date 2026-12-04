@@ -1,194 +1,622 @@
-/* sheet.jsx — страница «Лист»: атрибуты, производные, преимущества/недостатки/причуды, навыки.
-   gear.jsx ниже — «Скарб»: инвентарь по категориям + приношения. */
+/* sheet.jsx — вкладки «Лист» и «Скарб» в оформлении «Тяжесть тишины»,
+   включая кнопку «PDF для мастера», безопасный импорт/экспорт v2 и резервную выгрузку до миграции. */
 
-const SheetPage = ({ char, roll }) => (
+const GEAR_ICON_MAP = {
+  'rock': 'nav-grey',
+  'spiked-mace': 'mace',
+  'dripping-knife': 'knife',
+  'visored-helm': 'helm',
+  'abdominal-armor': 'armor',
+  'leather-armor': 'armor',
+  'meat': 'supplies',
+  'water-flask': 'supplies',
+  'scroll-unfurled': 'nav-sheet',
+};
+
+const SheetPage = ({ char, roll, onExportPdf, pdfBusy, pdfStatus }) => (
   <React.Fragment>
-    <Panel title="Атрибуты" icon="weight-lifting-up" right="база">
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 9 }}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
+      <div style={{ minWidth: 0 }}>
+        <h1 className="page-title" style={{ marginBottom: 4 }}>Лист</h1>
+        <div style={{ fontSize: 14, color: 'var(--fg-muted)' }}>{char.sub}</div>
+      </div>
+      <Btn
+        variant="prim"
+        size="sm"
+        onClick={onExportPdf}
+        disabled={pdfBusy}
+        style={{ flex: 'none', marginTop: 2 }}
+      >
+        <Icon name="pdf" size={16} />
+        <span>{pdfBusy ? 'Собираю лист…' : 'PDF для мастера'}</span>
+      </Btn>
+    </div>
+
+    {pdfStatus && (
+      <div
+        role={pdfStatus.kind === 'error' ? 'alert' : 'status'}
+        style={{
+          marginBottom: 14,
+          padding: '10px 12px',
+          borderRadius: 'var(--r-2)',
+          background: pdfStatus.kind === 'error' ? 'var(--danger-bg)' : 'var(--surface)',
+          border: '1px solid ' + (pdfStatus.kind === 'error' ? 'var(--danger-ring)' : 'var(--rule)'),
+          color: pdfStatus.kind === 'error' ? 'var(--danger-hi)' : 'var(--fg)',
+          fontSize: 13.5,
+          lineHeight: 1.45,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+        }}
+      >
+        <span>{pdfStatus.text}</span>
+        {pdfStatus.kind === 'error' && (
+          <Btn variant="sec" size="sm" onClick={onExportPdf} disabled={pdfBusy}>
+            Повторить
+          </Btn>
+        )}
+      </div>
+    )}
+
+    <Section title="Характеристики" style={{ borderTop: 0, paddingTop: 6 }}>
+      <div className="grid-attrs">
         {char.attrs.map((a) => (
-          <button key={a.k} onClick={() => roll('Проверка · ' + a.k, a.roll)} style={attrCell}>
-            <div style={{ fontFamily: 'var(--font-sc)', fontSize: 11, letterSpacing: '.1em', textTransform: 'uppercase', color: 'var(--ink-2)' }}>{a.k}</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 28, lineHeight: 1, color: 'var(--ink-0)', margin: '3px 0 1px' }}>{a.v}</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--rust-deep)' }}>{a.cp}</div>
-            <span style={{ position: 'absolute', inset: 4, border: '1px solid var(--hairline)', borderRadius: 2, pointerEvents: 'none' }} />
+          <button
+            key={a.k}
+            type="button"
+            onClick={() => roll('Проверка · ' + a.k, a.roll)}
+            style={attrCellStyle}
+          >
+            <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--fg-muted)' }}>
+              {a.k}
+            </div>
+            <div className="t-num" style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.05, color: 'var(--fg)', margin: '4px 0 2px' }}>
+              {a.v}
+            </div>
+            <div className="t-num" style={{ fontSize: 12, color: 'var(--fg-muted)' }}>{a.cp}</div>
           </button>
         ))}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 9 }}>
-        {char.derived.map((d) => (
-          <div key={d.k} style={{ background: 'var(--paper-1)', borderRadius: 'var(--r-2)', boxShadow: 'var(--edge)', padding: '8px 4px', textAlign: 'center' }}>
-            <div style={{ fontFamily: 'var(--font-sc)', fontSize: 10, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--ink-2)' }}>{d.k}</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, color: 'var(--rust-deep)' }}>{d.v}</div>
-          </div>
-        ))}
-      </div>
-      <p style={{ margin: '9px 0 0', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.5 }}>{char.loadNote}</p>
-    </Panel>
 
-    <Panel title="Преимущества" icon="prayer">
+      <div className="grid-derived" style={{ marginTop: 10 }}>
+        {char.derived.map((d) => {
+          const inner = (
+            <React.Fragment>
+              <div style={{ fontSize: 12, color: 'var(--fg-muted)', lineHeight: 1.2 }}>{d.k}</div>
+              <div className="t-num" style={{ fontSize: 22, fontWeight: 700, color: 'var(--fg)', marginTop: 3, lineHeight: 1.1 }}>{d.v}</div>
+            </React.Fragment>
+          );
+          if (d.roll) {
+            return (
+              <button
+                key={d.k}
+                type="button"
+                onClick={() => roll('Проверка · ' + d.k, d.roll)}
+                style={{ ...derivedCellStyle, cursor: 'pointer' }}
+              >
+                {inner}
+              </button>
+            );
+          }
+          return (
+            <div key={d.k} style={derivedCellStyle}>
+              {inner}
+            </div>
+          );
+        })}
+      </div>
+
+      <p style={{ margin: '12px 0 0', fontSize: 14, color: 'var(--fg-muted)', lineHeight: 1.5 }}>
+        {char.loadNote}
+      </p>
+    </Section>
+
+    <Section title="Преимущества">
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {char.advantages.map((a) => <Tag key={a.name} kind="adv" pts={a.pts}>{a.name}</Tag>)}
       </div>
-    </Panel>
+    </Section>
 
-    <Panel title="Недостатки" icon="skull-crack">
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+    <Section title="Недостатки и причуды">
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {char.disadvantages.map((a) => <Tag key={a.name} kind="dis" pts={a.pts}>{a.name}</Tag>)}
       </div>
-      <div style={{ height: 1, background: 'var(--hairline)', margin: '2px 0 12px' }} />
-      <div style={{ fontFamily: 'var(--font-sc)', fontSize: 11, letterSpacing: '.12em', textTransform: 'uppercase', color: 'var(--ink-3)', marginBottom: 8 }}>Причуды · −5</div>
+      <div style={{ height: 1, background: 'var(--hairline)', margin: '16px 0 12px' }} />
+      <div style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--fg-muted)', marginBottom: 10 }}>
+        Причуды · −5
+      </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {char.quirks.map((q) => <Tag key={q} kind="qrk">{q}</Tag>)}
       </div>
-    </Panel>
+    </Section>
 
-    <Panel title="Навыки" icon="prayer" right={String(char.skills.length)}>
+    <Section title="Навыки" right={<span className="t-num" style={{ fontSize: 14, color: 'var(--fg-muted)' }}>{char.skills.length}</span>}>
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {char.skills.map((s, i) => (
-          <div key={s.name} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderBottom: i === char.skills.length - 1 ? 0 : '1px solid var(--hairline)' }}>
-            <span style={{ flex: 1, fontFamily: 'var(--font-body)', fontSize: 16, color: 'var(--ink-1)' }}>{s.name}</span>
-            <span style={{ fontFamily: 'var(--font-sc)', fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--ink-3)', width: 56, textAlign: 'right' }}>{s.diff}</span>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 18, color: 'var(--ink-0)', width: 28, textAlign: 'right' }}>{s.lvl}</span>
-            <button onClick={() => roll('Навык · ' + s.name, s.lvl)} aria-label="бросок" style={{
-              border: 0, background: 'var(--rust)', borderRadius: 'var(--r-1)', padding: '7px 9px', cursor: 'pointer',
-              display: 'inline-flex', alignItems: 'center', gap: 5,
-            }}>
-              <Icon name="rolling-dices" color="f5e8d2" size={16} />
+          <div
+            key={s.name}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '11px 0',
+              borderBottom: i === char.skills.length - 1 ? 0 : '1px solid var(--hairline)',
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 16, color: 'var(--fg)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+                {s.name}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--fg-faint)', marginTop: 1 }}>
+                {s.diff}
+              </div>
+            </div>
+            <span className="t-num" style={{ fontSize: 20, fontWeight: 700, color: 'var(--fg)', minWidth: 28, textAlign: 'right', flex: 'none' }}>
+              {s.lvl}
+            </span>
+            <button
+              type="button"
+              onClick={() => roll('Навык · ' + s.name, s.lvl)}
+              aria-label={'Бросить навык: ' + s.name + ' (' + s.lvl + ')'}
+              style={{
+                flex: 'none',
+                width: 40,
+                height: 38,
+                border: '1px solid var(--rule)',
+                background: 'var(--surface)',
+                color: 'var(--fg)',
+                borderRadius: 'var(--r-1)',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Icon name="dice" size={18} />
             </button>
           </div>
         ))}
       </div>
-    </Panel>
+    </Section>
   </React.Fragment>
 );
 
-const GearPage = ({ char, state, patch, reset, replace }) => {
+const GearPage = ({
+  char,
+  state,
+  patch,
+  reset,
+  replace,
+  meta,
+  clearStorageError,
+  onExportPdf,
+  pdfBusy,
+  pdfStatus,
+}) => {
   const [name, setName] = React.useState('');
+  const [note, setNote] = React.useState('');
+  const [openRows, setOpenRows] = React.useState({});
+
   const add = () => {
-    const nm = name.trim(); if (!nm) return;
-    patch((s) => ({ inv: [...s.inv, { name: nm, note: '', icon: 'scroll-unfurled', cat: 'Прочее' }] }));
+    const nm = name.trim();
+    if (!nm) return;
+    patch((s) => ({ inv: [...s.inv, { name: nm, note: note.trim(), icon: 'scroll-unfurled', cat: 'Прочее' }] }));
     setName('');
+    setNote('');
   };
+
   const del = (idx) => patch((s) => ({ inv: s.inv.filter((_, j) => j !== idx) }));
+  const toggleRow = (idx) => setOpenRows((prev) => ({ ...prev, [idx]: !prev[idx] }));
+
   const cats = ['Святыни', 'Оружие', 'Броня', 'Припасы', 'Прочее'];
-  const catIcon = { 'Святыни': 'rock', 'Оружие': 'crossed-swords', 'Броня': 'bordered-shield', 'Припасы': 'meat', 'Прочее': 'backpack' };
+  const catIcon = {
+    'Святыни': 'nav-grey',
+    'Оружие': 'mace',
+    'Броня': 'shield',
+    'Припасы': 'supplies',
+    'Прочее': 'nav-gear',
+  };
 
   return (
     <React.Fragment>
-      <Panel title="Скарб Кабана" icon="backpack">
+      <h1 className="page-title">Скарб</h1>
+
+      <Section title="Снаряжение" style={{ borderTop: 0, paddingTop: 10 }}>
         {cats.map((cat) => {
-          const items = state.inv.map((it, idx) => ({ it, idx })).filter((x) => x.it.cat === cat);
+          const items = state.inv.map((it, idx) => ({ it, idx })).filter((x) => (x.it.cat || 'Прочее') === cat);
           if (!items.length) return null;
           return (
-            <div key={cat} style={{ marginBottom: 4 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 0 6px', borderBottom: '2px solid var(--rule)' }}>
-                <Icon name={catIcon[cat]} color="7a3b1e" size={15} />
-                <span style={{ flex: 1, fontFamily: 'var(--font-sc)', fontSize: 12, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--rust-deep)' }}>{cat}</span>
+            <div key={cat} style={{ marginBottom: 14 }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 0',
+                borderBottom: '1px solid var(--rule)',
+              }}>
+                <Icon name={catIcon[cat] || 'nav-gear'} size={15} color="var(--fg-muted)" />
+                <span style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--fg-muted)' }}>
+                  {cat}
+                </span>
               </div>
-              {items.map(({ it, idx }, j) => (
-                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '10px 0', borderBottom: j === items.length - 1 ? 0 : '1px solid var(--hairline)' }}>
-                  <Icon name={it.icon || 'scroll-unfurled'} color={it.sacred ? '7a3b1e' : '3a2c1e'} size={24} />
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontFamily: 'var(--font-body)', fontWeight: 600, fontSize: 16, color: it.sacred ? 'var(--rust-deep)' : 'var(--ink-1)' }}>{it.name}</div>
-                    {it.note && <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--ink-3)' }}>{it.note}</div>}
+
+              {items.map(({ it, idx }, j) => {
+                const hasNote = Boolean(it.note && it.note.trim());
+                const isOpen = Boolean(openRows[idx]);
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      padding: '10px 0',
+                      borderBottom: j === items.length - 1 ? 0 : '1px solid var(--hairline)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {hasNote ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleRow(idx)}
+                          aria-expanded={isOpen}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            border: 0,
+                            padding: '2px 0',
+                            background: 'transparent',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Icon name={GEAR_ICON_MAP[it.icon] || 'nav-gear'} size={20} color={it.sacred ? 'var(--fg)' : 'var(--fg-muted)'} />
+                          <span style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: it.sacred ? 600 : 400, color: 'var(--fg)', overflowWrap: 'anywhere' }}>
+                            {it.name}
+                          </span>
+                          <span style={{
+                            display: 'inline-flex',
+                            color: 'var(--fg-muted)',
+                            transform: isOpen ? 'rotate(180deg)' : 'none',
+                            transition: 'transform 140ms ease',
+                          }}>
+                            <Icon name="chevron-down" size={16} />
+                          </span>
+                        </button>
+                      ) : (
+                        <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <Icon name={GEAR_ICON_MAP[it.icon] || 'nav-gear'} size={20} color="var(--fg-muted)" />
+                          <span style={{ flex: 1, minWidth: 0, fontSize: 16, color: 'var(--fg)', overflowWrap: 'anywhere' }}>
+                            {it.name}
+                          </span>
+                        </div>
+                      )}
+
+                      {it.sacred ? (
+                        <span style={{
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: 'var(--fg-muted)',
+                          border: '1px solid var(--rule)',
+                          borderRadius: 'var(--r-1)',
+                          padding: '3px 8px',
+                          flex: 'none',
+                        }}>
+                          бог
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => del(idx)}
+                          aria-label={'Убрать предмет: ' + it.name}
+                          style={{
+                            width: 34,
+                            height: 34,
+                            flex: 'none',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            border: '1px solid var(--danger-ring)',
+                            borderRadius: 'var(--r-1)',
+                            background: 'transparent',
+                            color: 'var(--danger-hi)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Icon name="x" size={16} />
+                        </button>
+                      )}
+                    </div>
+
+                    {hasNote && isOpen && (
+                      <div style={{ marginTop: 6, paddingLeft: 30, fontSize: 14, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
+                        {it.note}
+                      </div>
+                    )}
                   </div>
-                  {it.sacred
-                    ? <span style={{ fontFamily: 'var(--font-sc)', fontSize: 10, letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--ember)', boxShadow: 'inset 0 0 0 1px var(--ember)', borderRadius: 'var(--r-pill)', padding: '2px 8px' }}>бог</span>
-                    : <button onClick={() => del(idx)} aria-label="убрать" style={{ ...miniStepG, color: 'var(--danger)' }}>✕</button>}
-                </div>
-              ))}
+                );
+              })}
             </div>
           );
         })}
-        <div style={{ display: 'flex', gap: 7, marginTop: 12 }}>
-          <input type="text" placeholder="что подобрал…" value={name} onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') add(); }} style={{ ...fieldSG, flex: 1 }} />
-          <Btn variant="prim" onClick={add} style={{ padding: '9px 14px' }}>+</Btn>
-        </div>
-      </Panel>
 
-      <Panel title="Приношения Серому" icon="rock">
-        <p style={{ margin: '0 0 12px', fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.5 }}>
-          Гладкие камешки с пути — родня бога. Кабан их бережёт.
-        </p>
-        <Stepper label="Собрано камешков" value={state.offerings} color="var(--rust-deep)"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="text"
+              placeholder="Что подобрал…"
+              aria-label="Название нового предмета"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
+              className="ui-input"
+              style={{ flex: 1 }}
+            />
+            <Btn variant="prim" onClick={add} disabled={!name.trim()} ariaLabel="Добавить предмет" style={{ padding: '0 16px' }}>
+              <Icon name="plus" size={18} />
+            </Btn>
+          </div>
+          {name.trim() && (
+            <input
+              type="text"
+              placeholder="Подробности (необязательно)…"
+              aria-label="Подробности предмета"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
+              className="ui-input"
+            />
+          )}
+        </div>
+      </Section>
+
+      <Section
+        title="Приношения Серому"
+        subtitle="Гладкие камешки с пути — родня бога. Кабан их бережёт."
+      >
+        <Stepper
+          label="Собрано камешков"
+          value={state.offerings}
           onDec={() => patch((s) => ({ offerings: Math.max(0, s.offerings - 1) }))}
-          onInc={() => patch((s) => ({ offerings: s.offerings + 1 }))} />
-        <p style={{ margin: '12px 0 0', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.5 }}>
+          onInc={() => patch((s) => ({ offerings: s.offerings + 1 }))}
+        />
+        <p style={{ margin: '12px 0 0', fontSize: 14, color: 'var(--fg-muted)', lineHeight: 1.5 }}>
           Долю добычи берёт не монетой: «Серому злато без надобности». Бери едой или камнем.
         </p>
-      </Panel>
+      </Section>
 
-      <SaveManager state={state} replace={replace} reset={reset} />
+      <SaveManager
+        state={state}
+        replace={replace}
+        reset={reset}
+        meta={meta}
+        clearStorageError={clearStorageError}
+        onExportPdf={onExportPdf}
+        pdfBusy={pdfBusy}
+        pdfStatus={pdfStatus}
+      />
     </React.Fragment>
   );
 };
 
-const SaveManager = ({ state, replace, reset }) => {
-  const [msg, setMsg] = React.useState('');
+const SaveManager = ({
+  state,
+  replace,
+  reset,
+  meta,
+  clearStorageError,
+  onExportPdf,
+  pdfBusy,
+  pdfStatus,
+}) => {
+  const [msg, setMsg] = React.useState(null); // { kind: 'ok' | 'error', text }
   const [confirm, setConfirm] = React.useState(false);
   const fileRef = React.useRef(null);
 
   const doExport = async () => {
-    setMsg('');
+    setMsg(null);
     try {
       const r = await window.exportState(state);
-      setMsg(r === 'shared' ? 'Отправлено — открой на другом устройстве и загрузи.'
-        : r === 'downloaded' ? 'Файл сохранён. Перекинь его на другое устройство и загрузи.'
-        : r === 'cancelled' ? 'Отмена.' : 'Готово.');
-    } catch (e) { setMsg('Не вышло сохранить.'); }
+      setMsg({
+        kind: 'ok',
+        text: r === 'shared'
+          ? 'Отправлено — открой файл на другом устройстве и загрузи.'
+          : r === 'downloaded'
+            ? 'Файл сохранён. Перекинь его на другое устройство и загрузи.'
+            : r === 'cancelled'
+              ? 'Отменено.'
+              : 'Готово.',
+      });
+    } catch (e) {
+      setMsg({ kind: 'error', text: 'Не вышло сохранить файл.' });
+    }
   };
+
+  const doPreMigrationBackup = async () => {
+    setMsg(null);
+    try {
+      const r = await window.exportPreMigrationBackup();
+      setMsg({
+        kind: 'ok',
+        text: r === 'cancelled'
+          ? 'Отменено.'
+          : 'Исходная резервная копия (до обновления) сохранена.',
+      });
+    } catch (e) {
+      setMsg({ kind: 'error', text: (e && e.message) || 'Не удалось выгрузить резервную копию.' });
+    }
+  };
+
   const onFile = async (e) => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
+    setMsg(null);
     try {
-      const next = await window.importState(f);
-      replace(next);
-      setMsg('Загружено. Серый помнит всё.');
-    } catch (err) { setMsg('Не разобрал файл. Это точно лист Кабана?'); }
+      const candidate = await window.importState(f, state);
+      const res = replace(candidate);
+      if (res && !res.ok) {
+        setMsg({ kind: 'error', text: res.error || 'Не удалось сохранить загруженный лист.' });
+      } else {
+        setMsg({ kind: 'ok', text: 'Загружено. Серый помнит всё.' });
+      }
+    } catch (err) {
+      setMsg({
+        kind: 'error',
+        text: (err && err.message) ? 'Импорт отменён: ' + err.message : 'Не разобрал файл. Текущий лист не изменён.',
+      });
+    }
     e.target.value = '';
   };
 
   return (
-    <Panel title="Перенос и сброс" icon="scroll-unfurled">
-      <p style={{ margin: '0 0 12px', fontFamily: 'var(--font-body)', fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.5 }}>
-        Лист хранится на этом устройстве. Чтобы играть с другого — выгрузи файл (или сразу поделись в мессенджер) и загрузи там.
-      </p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <Btn variant="prim" onClick={doExport} style={{ flex: 1 }}>Выгрузить · поделиться</Btn>
-        <Btn variant="sec" onClick={() => fileRef.current && fileRef.current.click()} style={{ flex: 1 }}>Загрузить из файла</Btn>
-      </div>
-      <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: 'none' }} />
-      {msg && (
-        <div style={{ marginTop: 10, fontFamily: 'var(--font-body)', fontSize: 13.5, color: 'var(--ok)', textAlign: 'center' }}>{msg}</div>
-      )}
-
-      <div style={{ height: 1, background: 'var(--hairline)', margin: '14px 0' }} />
-      {!confirm ? (
-        <Btn variant="ghost" onClick={() => setConfirm(true)} style={{ width: '100%', color: 'var(--danger)', boxShadow: 'inset 0 0 0 1px rgba(140,47,35,.4)' }}>Забыть всё · начать заново</Btn>
-      ) : (
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <span style={{ flex: 1, fontFamily: 'var(--font-body)', fontSize: 13.5, color: 'var(--ink-2)' }}>Точно стереть лист?</span>
-          <Btn variant="ghost" onClick={() => setConfirm(false)}>Нет</Btn>
-          <Btn variant="prim" onClick={() => { reset(); setConfirm(false); setMsg('Лист сброшен к началу.'); }} style={{ background: 'var(--danger)' }}>Стереть</Btn>
+    <Section
+      title="Перенос, PDF и сброс"
+      subtitle="Лист хранится в этом браузере. Выгрузи файл JSON для переноса или PDF для мастера."
+    >
+      {meta && meta.storageError && (
+        <div role="alert" style={{
+          marginBottom: 14,
+          padding: '10px 12px',
+          borderRadius: 'var(--r-2)',
+          background: 'var(--danger-bg)',
+          border: '1px solid var(--danger-ring)',
+          color: 'var(--danger-hi)',
+          fontSize: 13.5,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+        }}>
+          <Icon name="alert" size={18} />
+          <span style={{ flex: 1 }}>{meta.storageError}</span>
+          <button
+            type="button"
+            onClick={clearStorageError}
+            aria-label="Скрыть ошибку хранения"
+            style={{ border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 4 }}
+          >
+            <Icon name="x" size={16} />
+          </button>
         </div>
       )}
-    </Panel>
+
+      {meta && meta.needsMigration && (
+        <div style={{
+          marginBottom: 14,
+          padding: '12px',
+          borderRadius: 'var(--r-2)',
+          background: 'var(--surface)',
+          border: '1px solid var(--rule)',
+        }}>
+          <div style={{ fontSize: 14, color: 'var(--fg)', marginBottom: 8, lineHeight: 1.45 }}>
+            Обнаружено прежнее сохранение листа. При первом изменении оно автоматически обновится с резервной копией в памяти браузера.
+          </div>
+          <Btn variant="sec" size="sm" onClick={doPreMigrationBackup}>
+            <Icon name="download" size={15} /> Скачать копию до обновления
+          </Btn>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <Btn variant="sec" onClick={onExportPdf} disabled={pdfBusy} style={{ width: '100%' }}>
+          <Icon name="pdf" size={17} />
+          <span>{pdfBusy ? 'Собираю лист…' : 'PDF для мастера'}</span>
+        </Btn>
+
+        {pdfStatus && (
+          <div
+            role={pdfStatus.kind === 'error' ? 'alert' : 'status'}
+            style={{
+              fontSize: 13.5,
+              color: pdfStatus.kind === 'error' ? 'var(--danger-hi)' : 'var(--ok)',
+              lineHeight: 1.4,
+            }}
+          >
+            {pdfStatus.text}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Btn variant="prim" onClick={doExport} style={{ flex: 1 }}>
+            <Icon name="download" size={16} /> Выгрузить · поделиться
+          </Btn>
+          <Btn variant="sec" onClick={() => fileRef.current && fileRef.current.click()} style={{ flex: 1 }}>
+            <Icon name="upload" size={16} /> Загрузить из файла
+          </Btn>
+        </div>
+      </div>
+
+      <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: 'none' }} />
+
+      {msg && (
+        <div
+          role={msg.kind === 'error' ? 'alert' : 'status'}
+          style={{
+            marginTop: 12,
+            padding: '10px 12px',
+            borderRadius: 'var(--r-1)',
+            background: msg.kind === 'error' ? 'var(--danger-bg)' : 'var(--surface)',
+            border: '1px solid ' + (msg.kind === 'error' ? 'var(--danger-ring)' : 'var(--rule)'),
+            color: msg.kind === 'error' ? 'var(--danger-hi)' : 'var(--ok)',
+            fontSize: 13.5,
+            lineHeight: 1.45,
+          }}
+        >
+          {msg.text}
+        </div>
+      )}
+
+      <div style={{ height: 1, background: 'var(--hairline)', margin: '18px 0' }} />
+
+      {!confirm ? (
+        <Btn variant="danger" onClick={() => setConfirm(true)} style={{ width: '100%' }}>
+          Забыть всё · начать заново
+        </Btn>
+      ) : (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '10px 12px',
+          borderRadius: 'var(--r-2)',
+          background: 'var(--surface)',
+          border: '1px solid var(--danger-ring)',
+        }}>
+          <span style={{ flex: 1, fontSize: 14, color: 'var(--fg)' }}>Точно стереть лист?</span>
+          <Btn variant="ghost" size="sm" onClick={() => setConfirm(false)}>Нет</Btn>
+          <Btn
+            variant="danger"
+            size="sm"
+            onClick={() => {
+              reset();
+              setConfirm(false);
+              setMsg({ kind: 'ok', text: 'Лист сброшен к началу.' });
+            }}
+          >
+            Стереть
+          </Btn>
+        </div>
+      )}
+    </Section>
   );
 };
 
-const attrCell = {
-  position: 'relative', width: '100%', textAlign: 'center', cursor: 'pointer',
-  background: 'var(--paper-1)', boxShadow: 'var(--edge)', borderRadius: 'var(--r-2)', border: 0, padding: '11px 4px 9px',
+const attrCellStyle = {
+  width: '100%',
+  textAlign: 'center',
+  cursor: 'pointer',
+  background: 'var(--surface)',
+  border: '1px solid var(--rule)',
+  borderRadius: 'var(--r-2)',
+  padding: '12px 4px 10px',
 };
-const miniStepG = {
-  width: 30, height: 30, flex: 'none', border: 0, borderRadius: 'var(--r-1)',
-  background: 'var(--paper-3)', fontSize: 14, cursor: 'pointer', boxShadow: 'var(--press-sm)', lineHeight: 1,
-};
-const fieldSG = {
-  fontFamily: 'var(--font-body)', fontSize: 15, color: 'var(--ink-0)',
-  background: 'var(--paper-0)', border: 0, borderRadius: 'var(--r-1)', padding: '9px 11px',
-  boxShadow: 'var(--press-sm), inset 0 0 0 1px var(--hairline)', minWidth: 0,
+
+const derivedCellStyle = {
+  background: 'var(--surface)',
+  border: '1px solid var(--rule)',
+  borderRadius: 'var(--r-2)',
+  padding: '10px 6px',
+  textAlign: 'center',
 };
 
 Object.assign(window, { SheetPage, GearPage });

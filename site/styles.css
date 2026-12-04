@@ -1,192 +1,123 @@
 /* ============================================================
-   ВЫЖЖЕННЫЙ ПЕРГАМЕНТ — Design tokens
-   GURPS character sheet · «Умирающая земля»
-   Поверхность: состаренная бумага. Акценты: ржавчина, угли, янтарь.
-   Шрифты — Google Fonts с полной кириллицей.
+   ТЯЖЕСТЬ ТИШИНЫ — Design tokens
+   GURPS character sheet · Кабан, жрец бога-камня Серого
+   Угольный фон #151B1C, спокойная поверхность #222A2B,
+   текст #E9EDE5 / #ADB5B4, разделители #465051, Golos Text.
    ============================================================ */
 
-/* Локальные шрифты (Google Fonts, OFL) — файлы в fonts/. src относителен к этому CSS (корень). */
-@font-face { font-family:'Forum'; font-style:normal; font-weight:400; font-display:swap; src:url("fonts/forum-400-normal.ttf") format('truetype'); }
-
-@font-face { font-family:'Spectral'; font-style:normal; font-weight:400; font-display:swap; src:url("fonts/spectral-400-normal.ttf") format('truetype'); }
-@font-face { font-family:'Spectral'; font-style:normal; font-weight:500; font-display:swap; src:url("fonts/spectral-500-normal.ttf") format('truetype'); }
-@font-face { font-family:'Spectral'; font-style:normal; font-weight:600; font-display:swap; src:url("fonts/spectral-600-normal.ttf") format('truetype'); }
-@font-face { font-family:'Spectral'; font-style:normal; font-weight:700; font-display:swap; src:url("fonts/spectral-700-normal.ttf") format('truetype'); }
-@font-face { font-family:'Spectral'; font-style:italic; font-weight:400; font-display:swap; src:url("fonts/spectral-400-italic.ttf") format('truetype'); }
-@font-face { font-family:'Spectral'; font-style:italic; font-weight:500; font-display:swap; src:url("fonts/spectral-500-italic.ttf") format('truetype'); }
-
-@font-face { font-family:'Spectral SC'; font-style:normal; font-weight:400; font-display:swap; src:url("fonts/spectral-sc-400-normal.ttf") format('truetype'); }
-@font-face { font-family:'Spectral SC'; font-style:normal; font-weight:500; font-display:swap; src:url("fonts/spectral-sc-500-normal.ttf") format('truetype'); }
-@font-face { font-family:'Spectral SC'; font-style:normal; font-weight:600; font-display:swap; src:url("fonts/spectral-sc-600-normal.ttf") format('truetype'); }
-
-@font-face { font-family:'PT Mono'; font-style:normal; font-weight:400; font-display:swap; src:url("fonts/pt-mono-400-normal.ttf") format('truetype'); }
+@font-face { font-family: 'Golos Text'; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/golos-text-400.ttf") format('truetype'); }
+@font-face { font-family: 'Golos Text'; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/golos-text-500.ttf") format('truetype'); }
+@font-face { font-family: 'Golos Text'; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/golos-text-600.ttf") format('truetype'); }
+@font-face { font-family: 'Golos Text'; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/golos-text-700.ttf") format('truetype'); }
 
 :root {
-  /* ---------- ПАЛИТРА: ПЕРГАМЕНТ (поверхности) ---------- */
-  --paper-0:    #f2ead7; /* самый светлый блик бумаги */
-  --paper-1:    #e7dcc4; /* базовый пергамент (фон листа) */
-  --paper-2:    #ddd0b2; /* панель / карточка */
-  --paper-3:    #cdbd99; /* утопленный слой, разделители */
-  --paper-edge: #b6a47e; /* потёртый тёмный край */
+  /* ---------- БАЗОВЫЕ ТОКЕНЫ «ТЯЖЕСТЬ ТИШИНЫ» ---------- */
+  --bg:           #151B1C;
+  --bg-deep:      #0F1415;
+  --surface:      #222A2B;
+  --surface-hi:   #2A3436;
+  --surface-soft: #1B2223;
 
-  /* ---------- ПАЛИТРА: ЧЕРНИЛА (текст) ---------- */
-  --ink-0:     #241a12; /* максимальный контраст, заголовки-печати */
-  --ink-1:     #3a2c1e; /* основной текст */
-  --ink-2:     #6b5740; /* вторичный текст, подписи */
-  --ink-3:     #978468; /* приглушённый, плейсхолдеры */
-  --ink-faded: #b9a888; /* выцветшие чернила, неактивное */
+  --fg:           #E9EDE5;
+  --fg-strong:    #F3F6F0;
+  --fg-muted:     #ADB5B4;
+  --fg-faint:     #8D9696;
 
-  /* ---------- ПАЛИТРА: ВЫЖЖЕННАЯ ЗЕМЛЯ (акценты) ---------- */
-  --rust:      #b5532a; /* основной акцент / действие */
-  --rust-deep: #7a3b1e; /* нажатое / тёмная ржавчина */
-  --rust-soft: #c87a52; /* hover / светлая ржавчина */
-  --ember:     #e08a3c; /* янтарь, подсветка, «удача» */
-  --ember-lo:  #f0b24a; /* свечение янтаря (вспышка удачи) */
-  --char:      #2a1d13; /* обугленный тёмный — печати, шапки */
-  --ash:       #5c5650; /* холодноватый нейтральный */
+  --rule:         #465051;
+  --hairline:     rgba(173, 181, 180, 0.18);
+  --hairline-hi:  rgba(233, 237, 229, 0.28);
 
-  /* ---------- СЕМАНТИКА (состояния и кости) ---------- */
-  --ok:        #5f6a3a; /* успех / пройдено — болотный мох */
-  --ok-lo:     #8a9450; /* свечение успеха */
-  --warn:      #c87f2a; /* осторожно / на грани */
-  --danger:    #8c2f23; /* провал / урон — оксидная кровь */
-  --danger-lo: #c0432f; /* свечение провала (крит-фейл) */
-  --arcane:    #4a4763; /* колдовское / магия — пыльный индиго */
-  --wax:       #8c2f23; /* сургуч печати */
-  --wax-edge:  #5e1d15; /* тёмный край сургуча */
+  /* Основная светлая кнопка */
+  --btn-prim-bg:    #E9EDE5;
+  --btn-prim-hover: #F5F7F2;
+  --btn-prim-fg:    #151B1C;
 
-  /* ---------- СЕМАНТИЧЕСКИЕ РОЛИ ПОВЕРХНОСТЕЙ ---------- */
-  --bg:          var(--paper-1);
-  --surface:     var(--paper-0);
-  --panel:       var(--paper-2);
-  --panel-sunk:  var(--paper-3);
-  --hairline:    #c2b18c;          /* тонкая разлиновка */
-  --rule:        #a8946c;          /* основная линейка */
-  --fg:          var(--ink-1);
-  --fg-strong:   var(--ink-0);
-  --fg-muted:    var(--ink-2);
-  --fg-faint:    var(--ink-3);
-  --accent:      var(--rust);
-  --link:        var(--rust-deep);
+  /* Семантические приглушённые акценты */
+  --danger:       #B66657;
+  --danger-hi:    #CE7B6B;
+  --danger-bg:    rgba(182, 102, 87, 0.16);
+  --danger-ring:  rgba(182, 102, 87, 0.48);
 
-  /* ---------- ШРИФТЫ ---------- */
-  --font-display: 'Forum', 'Spectral', Georgia, serif;        /* инскрипционный, «вырезано в камне» */
-  --font-body:    'Spectral', 'PT Serif', Georgia, serif;     /* читаемый литературный серив */
-  --font-sc:      'Spectral SC', 'Spectral', Georgia, serif;  /* капитель для подписей: УРОН, ЗАЩИТА */
-  --font-mono:    'PT Mono', 'JetBrains Mono', monospace;     /* табличные числа, статы, кости */
+  --ok:           #89A682;
+  --ok-bg:        rgba(137, 166, 128, 0.14);
+  --ok-ring:      rgba(137, 166, 128, 0.42);
 
-  /* ---------- ТИПО-ШКАЛА (mobile-first) ---------- */
-  --t-display: 2.25rem;  /* 36px — название листа / экрана */
-  --t-h1:      1.75rem;  /* 28px */
-  --t-h2:      1.375rem; /* 22px — шапки секций */
-  --t-h3:      1.125rem; /* 18px */
-  --t-body:    1rem;     /* 16px — основной */
-  --t-small:   0.875rem; /* 14px — вторичный */
-  --t-label:   0.75rem;  /* 12px — капительные подписи */
-  --t-stat:    2rem;     /* 32px — крупные значения статов */
+  --warn:         #C79F65;
+  --warn-bg:      rgba(199, 159, 101, 0.14);
+  --warn-ring:    rgba(199, 159, 101, 0.42);
 
-  --lh-tight:  1.1;       /* @kind font */
-  --lh-snug:   1.3;       /* @kind font */
-  --lh-body:   1.55;      /* @kind font */
+  --mute:         #ADB5B4;
+  --mute-bg:      rgba(173, 181, 180, 0.12);
 
-  --ls-label:  0.14em;   /* @kind font */
-  --ls-display: 0.01em;  /* @kind font */
+  /* ---------- ТИПОГРАФИКА (один гротеск Golos Text) ---------- */
+  --font-ui:   'Golos Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
-  /* ---------- ПРОСТРАНСТВО (8px-сетка с половинами) ---------- */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 24px;
-  --sp-6: 32px;
-  --sp-7: 48px;
-  --sp-8: 64px;
+  --t-hero:    48px;
+  --t-h1:      32px;
+  --t-h2:      22px;
+  --t-h3:      18px;
+  --t-body:    16px;
+  --t-small:   14px;
+  --t-label:   13px;
 
-  /* ---------- РАДИУСЫ (крошечные, «нерезиновые») ---------- */
-  --r-0: 0px;
-  --r-1: 2px;   /* кнопки, поля */
-  --r-2: 3px;   /* карточки */
-  --r-3: 6px;   /* крупные панели */
-  --r-pill: 999px; /* теги-капсулы */
+  --r-1:       6px;
+  --r-2:       10px;
+  --r-3:       14px;
+  --r-pill:    999px;
 
-  /* ---------- ТЕНИ И КРАЯ (пергамент почти не отбрасывает тень) ---------- */
-  --press:    inset 0 2px 4px rgba(42,29,19,0.28);  /* @kind shadow */
-  --press-sm: inset 0 1px 2px rgba(42,29,19,0.22);  /* @kind shadow */
-  --edge:     0 0 0 1px var(--paper-edge), 0 1px 0 rgba(42,29,19,0.10);  /* потёртый край панели */
-  --lift:     0 1px 2px rgba(42,29,19,0.18), 0 6px 16px rgba(42,29,19,0.12); /* лёгкий подъём (модалки) */
-  --glow-luck:   0 0 0 1px var(--ember), 0 0 18px rgba(240,178,74,0.55);
-  --glow-fail:   0 0 0 1px var(--danger-lo), 0 0 18px rgba(192,67,47,0.50);
+  --pad-x:     20px;
 
-  /* ---------- ТЕКСТУРА ПЕРГАМЕНТА (переиспользуемая) ---------- */
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E"); /* @kind other */
-  --vignette: radial-gradient(120% 100% at 50% 0%, rgba(0,0,0,0) 60%, rgba(58,44,30,0.10) 100%); /* @kind other */
-
-  /* ---------- ДВИЖЕНИЕ ---------- */
-  --ease-out:  cubic-bezier(0.22, 1, 0.36, 1);  /* @kind other */
-  --ease-in:   cubic-bezier(0.55, 0, 1, 0.45);  /* @kind other */
-  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);  /* @kind other */
-  --dur-fast:  120ms;  /* @kind other */
-  --dur-base:  220ms;  /* @kind other */
-  --dur-slow:  420ms;  /* @kind other */
+  --ease-out:  cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* ============================================================
-   ФОНОВАЯ ТЕКСТУРА — наложи .parchment на корневой контейнер
-   ============================================================ */
-.parchment {
-  background-color: var(--paper-1);
-  background-image:
-    var(--grain),
-    var(--vignette),
-    radial-gradient(140% 120% at 0% 0%, rgba(181,83,42,0.06), transparent 45%),
-    radial-gradient(120% 120% at 100% 100%, rgba(42,29,19,0.10), transparent 50%);
-  background-blend-mode: multiply, normal, normal, normal;
+@media (max-width: 379px) {
+  :root {
+    --pad-x: 16px;
+  }
 }
 
-/* ============================================================
-   СЕМАНТИЧЕСКИЕ ТЕКСТОВЫЕ СТИЛИ
-   ============================================================ */
-.t-display {
-  font-family: var(--font-display);
-  font-size: var(--t-display);
-  line-height: var(--lh-tight);
-  letter-spacing: var(--ls-display);
-  color: var(--fg-strong);
-  font-weight: 400;
-}
-.t-h1 { font-family: var(--font-display); font-size: var(--t-h1); line-height: var(--lh-tight); color: var(--fg-strong); font-weight: 400; }
-.t-h2 { font-family: var(--font-display); font-size: var(--t-h2); line-height: var(--lh-snug); color: var(--fg-strong); font-weight: 400; }
-.t-h3 { font-family: var(--font-body); font-size: var(--t-h3); line-height: var(--lh-snug); color: var(--fg-strong); font-weight: 600; }
-.t-body { font-family: var(--font-body); font-size: var(--t-body); line-height: var(--lh-body); color: var(--fg); font-weight: 400; }
-.t-small { font-family: var(--font-body); font-size: var(--t-small); line-height: var(--lh-body); color: var(--fg-muted); }
-.t-label {
-  font-family: var(--font-sc);
-  font-size: var(--t-label);
-  letter-spacing: var(--ls-label);
-  text-transform: uppercase;
-  color: var(--fg-muted);
-  font-weight: 500;
-}
-.t-stat {
-  font-family: var(--font-mono);
-  font-size: var(--t-stat);
-  line-height: 1;
-  color: var(--fg-strong);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+* {
+  box-sizing: border-box;
 }
 
-/* Базовая гигиена */
-* { box-sizing: border-box; }
-body {
+html, body {
   margin: 0;
-  font-family: var(--font-body);
-  font-size: var(--t-body);
-  line-height: var(--lh-body);
+  padding: 0;
+  height: 100%;
+  background-color: var(--bg);
   color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--t-body);
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
+
+.t-num {
+  font-variant-numeric: tabular-nums;
+}
+
+button, input, textarea, select {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+/* Уважение к уменьшению движения */
 @media (prefers-reduced-motion: reduce) {
-  * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

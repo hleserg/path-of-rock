@@ -1,95 +1,342 @@
-/* app.jsx — каркас листа Кабана: шапка, 6 вкладок, бросок 3d6, персистентное состояние. */
+/* app.jsx — каркас листа Кабана («Тяжесть тишины»):
+   компактная шапка, 6 вкладок, плашка «Серый подержит» над навигацией,
+   состояние сеанса гадания (переживает смену вкладок без повторного броска),
+   контроллер экспорта PDF для мастера и бросок 3d6. */
 
 const TABS = [
-  ['Серый', 'rock', 'grey'],
-  ['Бой', 'crossed-swords', 'fight'],
-  ['Лист', 'scroll-unfurled', 'sheet'],
-  ['Скарб', 'backpack', 'gear'],
-  ['Путь', 'footprint', 'path'],
-  ['Слово', 'public-speaker', 'word'],
+  ['Серый', 'nav-grey', 'grey'],
+  ['Бой', 'nav-fight', 'fight'],
+  ['Лист', 'nav-sheet', 'sheet'],
+  ['Скарб', 'nav-gear', 'gear'],
+  ['Путь', 'nav-path', 'path'],
+  ['Слово', 'nav-word', 'word'],
 ];
 
 const App = () => {
   const char = window.CHAR;
-  const [state, patch, reset, replace] = window.useStore();
+  const [state, patch, reset, replace, storeHelpers] = window.useStore();
+  const { patchChronicle, meta, clearStorageError } = storeHelpers;
+
   const [tab, setTab] = React.useState('grey');
   const [request, setRequest] = React.useState(null);
-  const mainRef = React.useRef(null);
-  const roll = (label, target) => setRequest({ label, target, _id: Date.now() });
+  const [highlightDomId, setHighlightDomId] = React.useState(null);
+  const [expandCompletedSignal, setExpandCompletedSignal] = React.useState(0);
 
-  const greyAway = state.thrown || (state.conds && state.conds.lost);
+  // Состояние текущего сеанса гадания хранится в App, чтобы переход на другую вкладку
+  // останавливал анимацию, но сохранял уже выбранный исход без повторного броска.
+  const [omenSession, setOmenSession] = React.useState({
+    status: 'idle',
+    omen: null,
+    line: '',
+    runId: 0,
+    announcement: '',
+  });
+  const omenControllerRef = React.useRef({ inFlight: false, runId: 0, settledRunId: 0 });
+
+  // Контроллер экспорта PDF с синхронной защитой от двойного нажатия
+  const [pdfBusy, setPdfBusy] = React.useState(false);
+  const [pdfStatus, setPdfStatus] = React.useState(null);
+  const pdfLockRef = React.useRef(false);
+
+  const mainRef = React.useRef(null);
+  const pendingScrollRef = React.useRef(null); // { domId, highlight }
+  const highlightTimerRef = React.useRef(null);
+
+  const roll = React.useCallback((label, target) => {
+    setRequest({ label, target, _id: Date.now() });
+  }, []);
+
+  const greyAway = Boolean(state.thrown || (state.conds && state.conds.lost));
   const returnGrey = () => patch((s) => ({ thrown: false, conds: { ...s.conds, lost: false } }));
 
-  React.useEffect(() => { if (mainRef.current) mainRef.current.scrollTop = 0; }, [tab]);
+  const chronicle = state.chronicle || window.StoreCore.emptyChronicle();
+  const resolvedPin = React.useMemo(
+    () => window.StoreCore.resolvePinTarget(chronicle.pin, char, chronicle),
+    [chronicle, char]
+  );
+
+  const togglePin = React.useCallback((type, id) => {
+    patchChronicle((ch) => {
+      const same = ch.pin && ch.pin.type === type && ch.pin.id === id;
+      return { ...ch, pin: same ? null : { type, id } };
+    });
+  }, [patchChronicle]);
+
+  const clearPin = React.useCallback(() => {
+    patchChronicle((ch) => ({ ...ch, pin: null }));
+  }, [patchChronicle]);
+
+  const scrollToDomIdNow = React.useCallback((domId, withHighlight) => {
+    const attempt = (triesLeft) => {
+      const targetEl = document.getElementById(domId);
+      const scroller = mainRef.current;
+      if (targetEl && scroller) {
+        const reduced = typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        // Прокручиваем так, чтобы заголовок цели оказался между верхней шапкой и нижними панелями
+        const scRect = scroller.getBoundingClientRect();
+        const elRect = targetEl.getBoundingClientRect();
+        const offsetTop = elRect.top - scRect.top + scroller.scrollTop;
+        const desired = Math.max(0, offsetTop - 24);
+        if (typeof scroller.scrollTo === 'function') {
+          scroller.scrollTo({ top: desired, behavior: reduced ? 'auto' : 'smooth' });
+        } else {
+          scroller.scrollTop = desired;
+        }
+
+        if (withHighlight) {
+          clearTimeout(highlightTimerRef.current);
+          setHighlightDomId(domId);
+          highlightTimerRef.current = setTimeout(() => setHighlightDomId(null), 1500);
+        }
+        return;
+      }
+      if (triesLeft > 0) {
+        requestAnimationFrame(() => attempt(triesLeft - 1));
+      }
+    };
+    requestAnimationFrame(() => attempt(8));
+  }, []);
+
+  React.useEffect(() => {
+    if (pendingScrollRef.current) {
+      const { domId, highlight } = pendingScrollRef.current;
+      pendingScrollRef.current = null;
+      scrollToDomIdNow(domId, highlight);
+    } else if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [tab, expandCompletedSignal, scrollToDomIdNow]);
+
+  React.useEffect(() => () => clearTimeout(highlightTimerRef.current), []);
+
+  // Переход по плашке «Серый держит: ...» — строго навигация, без бросков и мутаций
+  const jumpToPin = () => {
+    if (!resolvedPin) return;
+    const needExpandCompleted = resolvedPin.type === 'promise' && resolvedPin.status !== 'open';
+    pendingScrollRef.current = { domId: resolvedPin.domId, highlight: true };
+    if (needExpandCompleted) {
+      setExpandCompletedSignal((n) => n + 1);
+    }
+    if (tab !== resolvedPin.tab) {
+      setTab(resolvedPin.tab);
+    } else {
+      pendingScrollRef.current = null;
+      scrollToDomIdNow(resolvedPin.domId, true);
+    }
+  };
+
+  // Переход из виджета на «Слове» к полному списку обещаний на «Пути»
+  const openPromisesOnPath = React.useCallback(() => {
+    pendingScrollRef.current = { domId: 'section-promises', highlight: false };
+    if (tab !== 'path') {
+      setTab('path');
+    } else {
+      pendingScrollRef.current = null;
+      scrollToDomIdNow('section-promises', false);
+    }
+  }, [tab, scrollToDomIdNow]);
+
+  const handleExportPdf = React.useCallback(async () => {
+    if (pdfLockRef.current) return;
+    pdfLockRef.current = true;
+    setPdfBusy(true);
+    setPdfStatus(null);
+    try {
+      if (typeof window.exportKabanPdf !== 'function') {
+        throw new Error('Модуль сборки PDF не загружен.');
+      }
+      const result = await window.exportKabanPdf({
+        char,
+        state,
+        proposals: window.GM_PROPOSALS,
+      });
+      if (result && result.missingImages && result.missingImages.length > 0) {
+        setPdfStatus({
+          kind: 'ok',
+          text: `Лист сохранён (${result.filename}) без части иллюстраций: текстовые данные полностью сохранены.`,
+        });
+      } else {
+        setPdfStatus({
+          kind: 'ok',
+          text: `Готово: ${result.filename} (${result.pageCount} стр.).`,
+        });
+      }
+    } catch (err) {
+      setPdfStatus({
+        kind: 'error',
+        text: (err && err.message) ? 'Не удалось собрать PDF: ' + err.message : 'Не удалось собрать PDF. Попробуй снова.',
+      });
+    } finally {
+      pdfLockRef.current = false;
+      setPdfBusy(false);
+    }
+  }, [char, state]);
+
+  const hpDanger = state.hp <= char.hpMax / 3;
 
   const Page = {
-    grey: <GreyPage roll={roll} state={state} patch={patch} />,
-    fight: <FightPage char={char} state={state} patch={patch} roll={roll} />,
-    sheet: <SheetPage char={char} roll={roll} />,
-    gear: <GearPage char={char} state={state} patch={patch} reset={reset} replace={replace} />,
-    path: <PathPage char={char} />,
-    word: <WordPage />,
+    grey: (
+      <window.GreyPage
+        roll={roll}
+        state={state}
+        patch={patch}
+        omenSession={omenSession}
+        setOmenSession={setOmenSession}
+        omenControllerRef={omenControllerRef}
+      />
+    ),
+    fight: (
+      <window.FightPage
+        char={char}
+        state={state}
+        patch={patch}
+        roll={roll}
+        pin={chronicle.pin}
+        onTogglePin={togglePin}
+        highlightDomId={highlightDomId}
+      />
+    ),
+    sheet: (
+      <window.SheetPage
+        char={char}
+        roll={roll}
+        onExportPdf={handleExportPdf}
+        pdfBusy={pdfBusy}
+        pdfStatus={pdfStatus}
+      />
+    ),
+    gear: (
+      <window.GearPage
+        char={char}
+        state={state}
+        patch={patch}
+        reset={reset}
+        replace={replace}
+        meta={meta}
+        clearStorageError={clearStorageError}
+        onExportPdf={handleExportPdf}
+        pdfBusy={pdfBusy}
+        pdfStatus={pdfStatus}
+      />
+    ),
+    path: (
+      <window.PathPage
+        char={char}
+        chronicle={chronicle}
+        patchChronicle={patchChronicle}
+        pin={chronicle.pin}
+        onTogglePin={togglePin}
+        highlightDomId={highlightDomId}
+        forceExpandCompleted={expandCompletedSignal}
+        onScrollToDomId={(id) => scrollToDomIdNow(id, true)}
+      />
+    ),
+    word: (
+      <window.WordPage
+        chronicle={chronicle}
+        onOpenPromises={openPromisesOnPath}
+      />
+    ),
   }[tab];
 
   return (
-    <div style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} className="parchment">
-      <header style={{
-        flex: 'none',
-        background: 'radial-gradient(120% 140% at 80% 0%, rgba(181,83,42,.28), transparent 55%), linear-gradient(#2a1d13, #1a120c)',
-        padding: '9px 16px 8px', paddingTop: 'max(9px, env(safe-area-inset-top, 0px))', display: 'flex', alignItems: 'center', gap: 11,
-      }}>
-        <Seal size={34} icon="rock" />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontFamily: 'var(--font-display)', fontSize: 21, color: '#e7d6ba', letterSpacing: '.06em', lineHeight: 1 }}>{char.name}</div>
-          <div style={{ fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 11.5, color: 'var(--ember)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{char.epithet}</div>
-        </div>
-        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: '#d8b487', textAlign: 'right', lineHeight: 1.35, whiteSpace: 'nowrap' }}>
-          <div>ОЖ {state.hp}/{char.hpMax}</div>
-          <div>ОУ {state.fp}/{char.fpMax}</div>
-        </div>
-      </header>
+    <div className="app-stage">
+      <div className="app-column">
+        {/* Компактная шапка «Тяжесть тишины» */}
+        <header className="app-header">
+          <div className="app-brand">{char.name}</div>
+          <div className="app-vitals">
+            <div style={{ color: hpDanger ? 'var(--danger-hi)' : 'var(--fg)' }}>
+              ОЖ {state.hp}/{char.hpMax}
+            </div>
+            <div style={{ color: 'var(--fg-muted)' }}>
+              ОУ {state.fp}/{char.fpMax}
+            </div>
+          </div>
+        </header>
 
-      {greyAway && (
-        <div className="gw-alert" style={{
-          flex: 'none', display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px',
-          background: 'linear-gradient(var(--danger), var(--wax-edge))',
-          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.12)',
-        }}>
-          <Icon name="rock" color="f0b24a" size={20} />
-          <span style={{ flex: 1, fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 14, color: '#f3e3c8', lineHeight: 1.3 }}>
-            {state.thrown ? 'Серый улетел — подбери бога!' : 'Серый потерян. Кабан сам не свой.'}
-          </span>
-          <button onClick={() => { returnGrey(); setTab('grey'); }} style={{
-            flex: 'none', border: 0, cursor: 'pointer', borderRadius: 'var(--r-1)',
-            background: 'var(--ember)', color: '#2a1d13', padding: '8px 13px',
-            fontFamily: 'var(--font-sc)', fontSize: 12, letterSpacing: '.08em', textTransform: 'uppercase',
-            boxShadow: 'inset 0 1px 0 rgba(255,255,255,.3)',
-          }}>Вернуть Серого</button>
-        </div>
-      )}
+        {/* Полоса тревоги, если Серый брошен или потерян */}
+        {greyAway && (
+          <div style={{
+            flex: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '10px var(--pad-x)',
+            background: 'var(--danger-bg)',
+            borderBottom: '1px solid var(--danger-ring)',
+          }}>
+            <Icon name="alert" size={18} color="var(--danger-hi)" />
+            <span style={{ flex: 1, fontSize: 14, color: 'var(--fg)', lineHeight: 1.35 }}>
+              {state.thrown ? 'Серый улетел — подбери бога.' : 'Серый потерян. Кабан сам не свой.'}
+            </span>
+            <Btn variant="sec" size="sm" onClick={() => { returnGrey(); setTab('grey'); }}>
+              Вернуть Серого
+            </Btn>
+          </div>
+        )}
 
-      <main ref={mainRef} style={{ flex: 1, overflowY: 'auto', padding: '16px 14px 24px', WebkitOverflowScrolling: 'touch' }}>
-        {Page}
-      </main>
+        {/* Прокручиваемое содержимое */}
+        <main
+          ref={mainRef}
+          className={
+            'app-main' +
+            (tab === 'grey' ? ' tab-grey' : '') +
+            (resolvedPin ? ' has-pin-bar' : '')
+          }
+        >
+          {Page}
+        </main>
 
-      <nav style={{ flex: 'none', display: 'flex', background: 'var(--paper-2)', borderTop: '2px solid var(--rust)', boxShadow: '0 -1px 0 rgba(42,29,19,.15)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-        {TABS.map(([name, icon, id]) => {
-          const on = tab === id;
-          return (
-            <button key={id} onClick={() => setTab(id)} style={{
-              flex: 1, border: 0, cursor: 'pointer', padding: '8px 1px 7px',
-              background: on ? 'var(--paper-0)' : 'transparent',
-              boxShadow: on ? 'inset 0 3px 0 var(--rust)' : 'none',
-              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
-            }}>
-              <Icon name={icon} color={on ? '7a3b1e' : '6b5740'} size={20} />
-              <span style={{ fontFamily: 'var(--font-sc)', fontSize: 10, letterSpacing: '.04em', textTransform: 'uppercase', color: on ? 'var(--rust-deep)' : 'var(--ink-2)' }}>{name}</span>
+        {/* Плашка «Серый подержит» непосредственно над нижней навигацией */}
+        {resolvedPin && (
+          <div className="pin-bar" role="region" aria-label="Закреплённое место: Серый подержит">
+            <button
+              type="button"
+              className="pin-bar-jump"
+              onClick={jumpToPin}
+              title={'Перейти: ' + resolvedPin.title}
+            >
+              <Icon name="stone-pin" size={18} color="var(--fg)" />
+              <span className="pin-bar-text">
+                <span className="pin-bar-prefix">Серый держит: </span>
+                {resolvedPin.title}
+              </span>
             </button>
-          );
-        })}
-      </nav>
+            <button
+              type="button"
+              className="pin-bar-clear"
+              onClick={clearPin}
+              aria-label="Убрать камень с закреплённой цели"
+            >
+              Убрать камень
+            </button>
+          </div>
+        )}
 
-      <DiceRoller request={request} onClose={() => setRequest(null)} />
+        {/* Нижняя навигация — 6 вкладок в прежнем порядке */}
+        <nav className="app-nav" aria-label="Разделы листа Кабана">
+          {TABS.map(([name, icon, id]) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                className={'nav-tab' + (active ? ' is-active' : '')}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setTab(id)}
+              >
+                <Icon name={icon} size={21} />
+                <span className="nav-tab-label">{name}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <window.DiceRoller request={request} onClose={() => setRequest(null)} />
+      </div>
     </div>
   );
 };

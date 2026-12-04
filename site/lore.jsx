@@ -1,43 +1,103 @@
-/* lore.jsx — страницы «Путь» (кредо + раскрываемый лор) и «Слово» (генератор проповеди + фразы). */
+/* lore.jsx — вкладки «Путь» (догмы, свитки, ниже Житие и Держу слово)
+   и «Слово» (виджет активного обещания, проповеди, болтовня, фразы). */
 
-const PathPage = ({ char }) => {
-  const [open, setOpen] = React.useState(null);
+const PathPage = ({
+  char,
+  chronicle,
+  patchChronicle,
+  pin,
+  onTogglePin,
+  highlightDomId,
+  forceExpandCompleted,
+  onScrollToDomId,
+}) => {
+  const [openLore, setOpenLore] = React.useState(null);
+  const [draftFromEntry, setDraftFromEntry] = React.useState(null);
+
+  const handleCreatePromiseFromEntry = React.useCallback((entry, triggerEl) => {
+    setDraftFromEntry({ entry, triggerEl, nonce: Date.now() });
+  }, []);
+
+  const handleClearDraft = React.useCallback(() => {
+    setDraftFromEntry(null);
+  }, []);
+
   return (
     <React.Fragment>
-      <Panel title="Путь Серого" icon="footprint">
-        <p style={{ margin: '0 0 12px', fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.5 }}>
-          Связного учения нет. Кабан услышал пару слов после удара по голове и достроил религию своей башкой — из банальностей и удобных привычек.
-        </p>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <h1 className="page-title">Путь</h1>
+
+      <Section
+        title="Путь Серого"
+        subtitle="Связного учения нет. Кабан услышал пару слов после удара по голове и достроил религию своей башкой — из банальностей и удобных привычек."
+        style={{ borderTop: 0, paddingTop: 10 }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
           {window.CREED.map(([head, body], i) => (
-            <div key={i} style={{ display: 'flex', gap: 10, padding: '10px 0', borderBottom: i === window.CREED.length - 1 ? 0 : '1px solid var(--hairline)' }}>
-              <span style={{ flex: 'none', color: 'var(--ember)', fontSize: 12, marginTop: 4 }}>◆</span>
-              <div>
-                <span style={{ fontFamily: 'var(--font-display)', fontSize: 17, color: 'var(--rust-deep)', letterSpacing: '.01em' }}>{head}</span>
-                <span style={{ fontFamily: 'var(--font-body)', fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.5 }}> {body}</span>
+            <div
+              key={i}
+              style={{
+                padding: '12px 0',
+                borderBottom: i === window.CREED.length - 1 ? 0 : '1px solid var(--hairline)',
+              }}
+            >
+              <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--fg)', marginBottom: 4 }}>
+                {head}
+              </div>
+              <div style={{ fontSize: 15, color: 'var(--fg-muted)', lineHeight: 1.55 }}>
+                {body}
               </div>
             </div>
           ))}
         </div>
-      </Panel>
+      </Section>
 
-      <Panel title="Свитки о Кабане" icon="scroll-unfurled">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <Section title="Свитки о Кабане">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {window.LORE.map((l, i) => {
-            const isOpen = open === i;
+            const isOpen = openLore === i;
             return (
-              <div key={i} style={{ background: 'var(--paper-1)', borderRadius: 'var(--r-2)', boxShadow: 'var(--edge)', overflow: 'hidden' }}>
-                <button onClick={() => setOpen(isOpen ? null : i)} style={{
-                  width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
-                  background: 'transparent', border: 0, cursor: 'pointer', padding: '13px 14px', textAlign: 'left',
-                }}>
-                  <span style={{ fontFamily: 'var(--font-display)', fontSize: 18, color: 'var(--rust-deep)', letterSpacing: '.02em' }}>{l.title}</span>
-                  <span style={{ color: 'var(--ink-3)', fontFamily: 'var(--font-mono)', fontSize: 14, transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 120ms' }}>▾</span>
+              <div
+                key={i}
+                style={{
+                  background: 'var(--surface)',
+                  border: '1px solid var(--rule)',
+                  borderRadius: 'var(--r-2)',
+                  overflow: 'hidden',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setOpenLore(isOpen ? null : i)}
+                  aria-expanded={isOpen}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    background: 'transparent',
+                    border: 0,
+                    cursor: 'pointer',
+                    padding: '13px 14px',
+                    textAlign: 'left',
+                  }}
+                >
+                  <span style={{ fontSize: 17, fontWeight: 600, color: 'var(--fg)' }}>{l.title}</span>
+                  <span style={{
+                    display: 'inline-flex',
+                    color: 'var(--fg-muted)',
+                    transform: isOpen ? 'rotate(180deg)' : 'none',
+                    transition: 'transform 140ms ease',
+                  }}>
+                    <Icon name="chevron-down" size={18} />
+                  </span>
                 </button>
                 {isOpen && (
-                  <div style={{ padding: '0 14px 14px' }}>
+                  <div style={{ padding: '0 14px 14px', borderTop: '1px solid var(--hairline)' }}>
                     {l.body.map((p, j) => (
-                      <p key={j} style={{ margin: j ? '0 0 10px' : '0 0 10px', fontFamily: 'var(--font-body)', fontSize: 14.5, color: 'var(--ink-1)', lineHeight: 1.6 }}>{p}</p>
+                      <p key={j} style={{ margin: '10px 0 0', fontSize: 15, color: 'var(--fg-muted)', lineHeight: 1.6 }}>
+                        {p}
+                      </p>
                     ))}
                   </div>
                 )}
@@ -45,12 +105,35 @@ const PathPage = ({ char }) => {
             );
           })}
         </div>
-      </Panel>
+      </Section>
+
+      {/* Новые разделы ниже существующих догм и истории */}
+      <window.ChronicleSection
+        chronicle={chronicle}
+        patchChronicle={patchChronicle}
+        pin={pin}
+        onTogglePin={onTogglePin}
+        highlightDomId={highlightDomId}
+        onCreatePromiseFromEntry={handleCreatePromiseFromEntry}
+        onScrollToDomId={onScrollToDomId}
+      />
+
+      <window.PromisesSection
+        chronicle={chronicle}
+        patchChronicle={patchChronicle}
+        pin={pin}
+        onTogglePin={onTogglePin}
+        highlightDomId={highlightDomId}
+        draftFromEntry={draftFromEntry}
+        onClearDraftFromEntry={handleClearDraft}
+        forceExpandCompleted={forceExpandCompleted}
+        onScrollToDomId={onScrollToDomId}
+      />
     </React.Fragment>
   );
 };
 
-const WordPage = () => {
+const WordPage = ({ chronicle, onOpenPromises }) => {
   const S = window.SERMON;
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const make = () => {
@@ -65,54 +148,80 @@ const WordPage = () => {
   const [talk, setTalk] = React.useState(null);
   const sayTalk = () => {
     const pool = window.STONE_TALK;
-    let line; do { line = pick(pool); } while (pool.length > 1 && line === talk);
+    let line;
+    do { line = pick(pool); } while (pool.length > 1 && line === talk);
     setTalk(line);
   };
 
   return (
     <React.Fragment>
-      <Panel title="Толкнуть речь" icon="public-speaker">
-        <p style={{ margin: '0 0 12px', fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.5 }}>
-          Надо подбодрить отряд перед боем или успокоить народ? Жми — Кабан выдаст топорную мотивационную речь. Читай громко и с напором — он верит, что работает.
-        </p>
-        <div style={{
-          position: 'relative', minHeight: 86, padding: '18px 18px 16px', borderRadius: 'var(--r-2)',
-          background: 'var(--paper-1)', boxShadow: 'var(--press-sm), inset 0 0 0 1px var(--hairline)',
-          fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 17, color: 'var(--ink-1)', lineHeight: 1.6,
-        }}>
-          <span style={{ position: 'absolute', top: -2, left: 8, fontFamily: 'var(--font-display)', fontSize: 44, color: 'var(--ember)', opacity: .45 }}>„</span>
-          <span style={{ position: 'relative', color: sermon ? 'var(--ink-1)' : 'var(--ink-3)' }}>{sermon || 'Тут будет огненная речь Кабана…'}</span>
-        </div>
-        <Btn variant="prim" onClick={izrech} style={{ width: '100%', fontSize: 15, padding: '14px', marginTop: 12 }}>Толкнуть речь</Btn>
-      </Panel>
+      <h1 className="page-title">Слово</h1>
 
-      <Panel title="Поболтать с Серым" icon="conversation">
-        <p style={{ margin: '0 0 12px', fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.5 }}>
-          Туговато с отыгрышем простодушного? Жми — выдам реплику невпопад: поговорить с камнем, про погоду, похвалить бога. Зачитывай как есть.
-        </p>
+      {/* Самое раннее активное обещание («Помню») — не занимает места, если таких нет */}
+      <window.ActivePromiseWidget chronicle={chronicle} onOpenPromises={onOpenPromises} />
+
+      <Section
+        title="Толкнуть речь"
+        subtitle="Надо подбодрить отряд перед боем или успокоить народ? Кабан выдаст топорную мотивационную речь — читай громко и с напором."
+        style={{ borderTop: 0, paddingTop: 10 }}
+      >
         <div style={{
-          position: 'relative', minHeight: 70, padding: '14px 16px', borderRadius: 'var(--r-2)',
-          background: 'var(--paper-1)', boxShadow: 'var(--press-sm), inset 0 0 0 1px var(--hairline)',
-          display: 'flex', alignItems: 'center', gap: 12,
+          minHeight: 88,
+          padding: '16px',
+          borderRadius: 'var(--r-2)',
+          background: 'var(--surface)',
+          border: '1px solid var(--rule)',
+          fontSize: 16,
+          lineHeight: 1.6,
+          color: sermon ? 'var(--fg)' : 'var(--fg-faint)',
         }}>
-          <Icon name="rock" color="7a3b1e" size={28} style={{ opacity: .85 }} />
-          <span style={{ fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 16, color: talk ? 'var(--ink-1)' : 'var(--ink-3)', lineHeight: 1.5 }}>
-            {talk || 'Кабан почешет затылок и что-нибудь брякнет…'}
+          {sermon || 'Тут появится речь Кабана…'}
+        </div>
+        <Btn variant="prim" onClick={izrech} style={{ width: '100%', marginTop: 12 }}>
+          Толкнуть речь
+        </Btn>
+      </Section>
+
+      <Section
+        title="Поболтать с Серым"
+        subtitle="Готовые реплики невпопад: поговорить с камнем, обсудить погоду, похвалить бога."
+      >
+        <div style={{
+          minHeight: 72,
+          padding: '14px 16px',
+          borderRadius: 'var(--r-2)',
+          background: 'var(--surface)',
+          border: '1px solid var(--rule)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+        }}>
+          <Icon name="nav-grey" size={24} color="var(--fg-muted)" />
+          <span style={{ fontSize: 16, lineHeight: 1.5, color: talk ? 'var(--fg)' : 'var(--fg-faint)' }}>
+            {talk || 'Кабан почешет затылок и что-нибудь скажет…'}
           </span>
         </div>
-        <Btn variant="sec" onClick={sayTalk} style={{ width: '100%', fontSize: 15, padding: '13px', marginTop: 12 }}>Сказать что-нибудь</Btn>
-      </Panel>
+        <Btn variant="sec" onClick={sayTalk} style={{ width: '100%', marginTop: 12 }}>
+          Сказать что-нибудь
+        </Btn>
+      </Section>
 
-      <Panel title="Фразы в карман" icon="conversation">
+      <Section title="Фразы в карман">
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {window.PHRASES.map(([ph, ctx], i) => (
-            <div key={i} style={{ padding: '10px 0', borderBottom: i === window.PHRASES.length - 1 ? 0 : '1px solid var(--hairline)' }}>
-              <div style={{ fontFamily: 'var(--font-body)', fontStyle: 'italic', fontSize: 15.5, color: 'var(--ink-1)' }}>{ph}</div>
-              <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--ink-3)', marginTop: 2 }}>— {ctx}</div>
+            <div
+              key={i}
+              style={{
+                padding: '11px 0',
+                borderBottom: i === window.PHRASES.length - 1 ? 0 : '1px solid var(--hairline)',
+              }}
+            >
+              <div style={{ fontSize: 16, fontWeight: 500, color: 'var(--fg)' }}>{ph}</div>
+              <div style={{ fontSize: 14, color: 'var(--fg-muted)', marginTop: 2 }}>— {ctx}</div>
             </div>
           ))}
         </div>
-      </Panel>
+      </Section>
     </React.Fragment>
   );
 };

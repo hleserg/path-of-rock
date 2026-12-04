@@ -1,129 +1,339 @@
-/* ui.jsx — общие примитивы листа. Экспортируются в window. */
+/* ui.jsx — общие компоненты оформления «Тяжесть тишины». Экспортируются в window. */
 
-const Icon = ({ set = 'game-icons', name, color = '3a2c1e', size = 22, style }) => {
-  const body = (window.ICONS && window.ICONS[name]) || '';
+const Icon = ({ name, size = 20, color, strokeWidth = 1.75, style }) => {
+  const uiBody = window.UI_ICONS && window.UI_ICONS[name];
+  if (uiBody) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        style={{ display: 'block', flex: 'none', color: color || 'currentColor', ...style }}
+        dangerouslySetInnerHTML={{ __html: uiBody }}
+      />
+    );
+  }
+  const legacyBody = (window.ICONS && window.ICONS[name]) || '';
   return (
     <svg
-      width={size} height={size} viewBox="0 0 512 512" aria-hidden="true"
-      style={{ display: 'block', flex: 'none', color: '#' + color, ...style }}
-      dangerouslySetInnerHTML={{ __html: body }}
+      width={size}
+      height={size}
+      viewBox="0 0 512 512"
+      aria-hidden="true"
+      style={{ display: 'block', flex: 'none', color: color || 'currentColor', ...style }}
+      dangerouslySetInnerHTML={{ __html: legacyBody }}
     />
   );
 };
 
-const Seal = ({ size = 30, icon = 'rock', iconColor = 'e7c9a0' }) => (
-  <span style={{
-    width: size, height: size, flex: 'none', borderRadius: '50%',
-    background: 'radial-gradient(circle at 38% 34%, #a83a2c, #8c2f23 58%, #5e1d15)',
-    boxShadow: 'inset 0 1px 2px rgba(255,255,255,.22), inset 0 -3px 6px rgba(0,0,0,.35)',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-  }}>
-    <Icon name={icon} color={iconColor} size={Math.round(size * 0.56)} />
-  </span>
-);
+const Btn = ({ variant = 'prim', size = 'md', children, onClick, disabled, type = 'button', ariaLabel, style, btnRef }) => {
+  const sizes = {
+    sm: { minHeight: 36, padding: '7px 12px', fontSize: 14 },
+    md: { minHeight: 44, padding: '11px 16px', fontSize: 15 },
+    lg: { minHeight: 52, padding: '14px 20px', fontSize: 17 },
+  }[size] || { minHeight: 44, padding: '11px 16px', fontSize: 15 };
 
-const Btn = ({ variant = 'prim', children, onClick, disabled, style }) => {
-  const [press, setPress] = React.useState(false);
-  const base = {
-    fontFamily: 'var(--font-sc)', fontSize: 13, letterSpacing: '.1em',
-    textTransform: 'uppercase', padding: '11px 16px', borderRadius: 'var(--r-1)',
-    border: 0, cursor: disabled ? 'not-allowed' : 'pointer', lineHeight: 1,
-    transition: 'background 120ms, transform 120ms',
-  };
   const skins = {
-    prim: { background: press ? 'var(--rust-deep)' : 'var(--rust)', color: '#f5e8d2',
-      boxShadow: press ? 'var(--press-sm)' : 'inset 0 1px 0 rgba(255,255,255,.18), 0 1px 0 rgba(42,29,19,.25)',
-      transform: press ? 'translateY(1px)' : 'none' },
-    sec: { background: 'transparent', color: 'var(--rust-deep)', boxShadow: 'inset 0 0 0 1.5px var(--rust-deep)' },
-    ghost: { background: 'transparent', color: 'var(--ink-2)', boxShadow: 'inset 0 0 0 1px var(--paper-edge)' },
+    prim: {
+      background: 'var(--btn-prim-bg)',
+      color: 'var(--btn-prim-fg)',
+      border: '1px solid transparent',
+      fontWeight: 600,
+    },
+    sec: {
+      background: 'var(--surface)',
+      color: 'var(--fg)',
+      border: '1px solid var(--rule)',
+      fontWeight: 500,
+    },
+    ghost: {
+      background: 'transparent',
+      color: 'var(--fg-muted)',
+      border: '1px solid var(--rule)',
+      fontWeight: 500,
+    },
+    danger: {
+      background: 'var(--danger-bg)',
+      color: 'var(--danger-hi)',
+      border: '1px solid var(--danger-ring)',
+      fontWeight: 500,
+    },
   };
-  const dis = { background: 'var(--paper-3)', color: 'var(--ink-3)', boxShadow: 'none' };
+
+  const disabledStyle = {
+    opacity: 0.48,
+    cursor: 'not-allowed',
+  };
+
   return (
     <button
-      onClick={disabled ? undefined : onClick} disabled={disabled}
-      onPointerDown={() => setPress(true)} onPointerUp={() => setPress(false)} onPointerLeave={() => setPress(false)}
-      style={{ ...base, ...(disabled ? dis : skins[variant]), ...style }}
-    >{children}</button>
+      ref={btnRef}
+      type={type}
+      aria-label={ariaLabel}
+      onClick={disabled ? undefined : onClick}
+      disabled={disabled}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        borderRadius: 'var(--r-2)',
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        lineHeight: 1.2,
+        transition: 'opacity 140ms ease, background-color 140ms ease, border-color 140ms ease',
+        ...sizes,
+        ...(skins[variant] || skins.sec),
+        ...(disabled ? disabledStyle : null),
+        ...style,
+      }}
+    >
+      {children}
+    </button>
   );
 };
 
 const Tag = ({ kind = 'adv', children, pts }) => {
   const skins = {
-    adv: { background: 'rgba(95,106,58,.16)', color: '#46512a', ring: 'rgba(95,106,58,.5)' },
-    dis: { background: 'rgba(140,47,35,.13)', color: 'var(--danger)', ring: 'rgba(140,47,35,.45)' },
-    qrk: { background: 'rgba(74,71,99,.15)', color: 'var(--arcane)', ring: 'rgba(74,71,99,.45)' },
-  }[kind];
+    adv: { background: 'var(--surface)', color: 'var(--fg)', border: '1px solid var(--rule)', ptsColor: 'var(--ok)' },
+    dis: { background: 'var(--surface)', color: 'var(--fg)', border: '1px solid var(--danger-ring)', ptsColor: 'var(--danger-hi)' },
+    qrk: { background: 'transparent', color: 'var(--fg-muted)', border: '1px solid var(--rule)', ptsColor: 'var(--fg-muted)' },
+  }[kind] || { background: 'var(--surface)', color: 'var(--fg)', border: '1px solid var(--rule)', ptsColor: 'var(--fg-muted)' };
+
   return (
     <span style={{
-      fontFamily: 'var(--font-sc)', fontSize: 12, letterSpacing: '.07em', textTransform: 'uppercase',
-      padding: '6px 12px', borderRadius: 'var(--r-pill)', display: 'inline-flex', gap: 6, alignItems: 'center',
-      background: skins.background, color: skins.color, boxShadow: `inset 0 0 0 1px ${skins.ring}`,
+      display: 'inline-flex',
+      alignItems: 'baseline',
+      gap: 7,
+      padding: '6px 11px',
+      borderRadius: 'var(--r-1)',
+      fontSize: 14,
+      lineHeight: 1.35,
+      background: skins.background,
+      color: skins.color,
+      border: skins.border,
     }}>
-      {children}{pts != null && <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, opacity: .8 }}>{pts}</span>}
+      <span>{children}</span>
+      {pts != null && (
+        <span className="t-num" style={{ fontSize: 13, fontWeight: 600, color: skins.ptsColor, whiteSpace: 'nowrap' }}>
+          {pts}
+        </span>
+      )}
     </span>
   );
 };
 
-const ResourceBar = ({ label, cur, max, kind = 'hp' }) => {
-  const pct = Math.max(0, Math.min(100, (cur / max) * 100));
-  const fill = kind === 'hp'
-    ? 'linear-gradient(var(--danger-lo), var(--danger))'
-    : 'linear-gradient(var(--ember), var(--rust))';
-  return (
-    <div style={{ marginBottom: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
-        <span style={{ fontFamily: 'var(--font-sc)', fontSize: 12, letterSpacing: '.12em', textTransform: 'uppercase', color: 'var(--ink-2)' }}>{label}</span>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 14, color: 'var(--ink-0)' }}>{cur} / {max}</span>
+// Группировка интервалами и тонкими линиями (без тяжёлых коричневых шапок и вложенных рамок)
+const Section = ({ title, subtitle, right, id, className = '', children, style }) => (
+  <section
+    id={id}
+    className={className}
+    style={{
+      paddingTop: 22,
+      paddingBottom: 22,
+      borderTop: '1px solid var(--hairline)',
+      ...style,
+    }}
+  >
+    {(title || right) && (
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: subtitle ? 6 : 14 }}>
+        {title && (
+          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, lineHeight: 1.2, letterSpacing: '-0.015em', color: 'var(--fg)' }}>
+            {title}
+          </h2>
+        )}
+        {right && <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>{right}</div>}
       </div>
-      <div style={{ height: 16, borderRadius: 'var(--r-1)', background: 'var(--paper-3)', boxShadow: 'var(--press-sm)', overflow: 'hidden' }}>
-        <div style={{ height: '100%', width: pct + '%', borderRadius: 'var(--r-1)', background: fill, transition: 'width 220ms cubic-bezier(0.22,1,0.36,1)' }} />
+    )}
+    {subtitle && (
+      <p style={{ margin: '0 0 14px', fontSize: 14, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
+        {subtitle}
+      </p>
+    )}
+    {children}
+  </section>
+);
+
+const Stepper = ({ label, value, onDec, onInc }) => (
+  <div style={{
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    background: 'var(--surface)',
+    border: '1px solid var(--rule)',
+    borderRadius: 'var(--r-2)',
+    padding: '10px 12px',
+  }}>
+    <span style={{ flex: 1, fontSize: 15, color: 'var(--fg-muted)' }}>{label}</span>
+    <button type="button" onClick={onDec} aria-label={'Уменьшить: ' + label} style={stepBtnStyle}>−</button>
+    <span className="t-num" style={{ fontSize: 22, fontWeight: 700, color: 'var(--fg)', minWidth: 38, textAlign: 'center' }}>{value}</span>
+    <button type="button" onClick={onInc} aria-label={'Увеличить: ' + label} style={stepBtnStyle}>+</button>
+  </div>
+);
+
+const stepBtnStyle = {
+  width: 38,
+  height: 38,
+  flex: 'none',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  border: '1px solid var(--rule)',
+  borderRadius: 'var(--r-1)',
+  background: 'var(--bg)',
+  color: 'var(--fg)',
+  fontSize: 20,
+  cursor: 'pointer',
+  lineHeight: 1,
+};
+
+// Доступная кнопка «Придавить камнем» (всегда отдельная кнопка, никогда не вложена в другую)
+const PinButton = ({ pinned, onToggle, targetLabel, compact = false }) => {
+  const [dropKey, setDropKey] = React.useState(0);
+  const handleClick = (e) => {
+    e.stopPropagation();
+    if (!pinned) setDropKey((k) => k + 1);
+    onToggle();
+  };
+  const label = pinned
+    ? 'Убрать камень с: ' + targetLabel
+    : 'Придавить камнем: ' + targetLabel;
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      aria-pressed={pinned}
+      aria-label={label}
+      title={pinned ? 'Серый держит (нажми, чтобы убрать)' : 'Придавить камнем'}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        minWidth: compact ? 40 : 'auto',
+        minHeight: 38,
+        padding: compact ? '0 9px' : '6px 10px',
+        borderRadius: 'var(--r-1)',
+        border: pinned ? '1px solid var(--fg)' : '1px solid var(--rule)',
+        background: pinned ? 'var(--btn-prim-bg)' : 'transparent',
+        color: pinned ? 'var(--btn-prim-fg)' : 'var(--fg-muted)',
+        fontSize: 13,
+        fontWeight: 500,
+        cursor: 'pointer',
+        flex: 'none',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      <span key={dropKey} className={pinned && dropKey > 0 ? 'pin-stone-drop' : undefined} style={{ display: 'inline-flex' }}>
+        <Icon name="stone-pin" size={16} />
+      </span>
+      {!compact && <span>{pinned ? 'Серый держит' : 'Придавить камнем'}</span>}
+    </button>
+  );
+};
+
+// Доступное модальное окно с закрытием по Escape и возвратом фокуса на вызвавшую кнопку
+const Modal = ({ open, title, onClose, returnFocusRef, children }) => {
+  const dialogRef = React.useRef(null);
+  const savedTriggerRef = React.useRef(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    savedTriggerRef.current = (returnFocusRef && returnFocusRef.current) || document.activeElement;
+
+    const focusTimer = setTimeout(() => {
+      if (!dialogRef.current) return;
+      const focusable = dialogRef.current.querySelector(
+        'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])'
+      );
+      if (focusable) focusable.focus();
+      else dialogRef.current.focus();
+    }, 10);
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+      const target = (returnFocusRef && returnFocusRef.current) || savedTriggerRef.current;
+      if (target && typeof target.focus === 'function' && document.contains(target)) {
+        setTimeout(() => target.focus(), 0);
+      }
+    };
+  }, [open, onClose, returnFocusRef]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 60,
+        background: 'rgba(10, 14, 15, 0.78)',
+        display: 'flex',
+        alignItems: 'flex-end',
+        justifyContent: 'center',
+        padding: 12,
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: '100%',
+          maxWidth: 520,
+          maxHeight: '88dvh',
+          overflowY: 'auto',
+          background: 'var(--surface)',
+          border: '1px solid var(--rule)',
+          borderRadius: 'var(--r-3)',
+          padding: '18px 18px 20px',
+          marginBottom: 'env(safe-area-inset-bottom, 0px)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
+          <h3 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: 'var(--fg)' }}>{title}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Закрыть окно"
+            style={{
+              width: 36,
+              height: 36,
+              border: '1px solid var(--rule)',
+              borderRadius: 'var(--r-1)',
+              background: 'transparent',
+              color: 'var(--fg-muted)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+          >
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+        {children}
       </div>
     </div>
   );
 };
 
-const Stat = ({ k, v, sub, onRoll }) => (
-  <button onClick={onRoll} style={{
-    position: 'relative', width: '100%', textAlign: 'center', cursor: onRoll ? 'pointer' : 'default',
-    background: 'var(--paper-2)', boxShadow: 'var(--edge)', borderRadius: 'var(--r-2)',
-    border: 0, padding: '12px 6px 10px',
-  }}>
-    <div style={{ fontFamily: 'var(--font-sc)', fontSize: 12, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--ink-2)' }}>{k}</div>
-    <div style={{ fontFamily: 'var(--font-mono)', fontSize: 32, lineHeight: 1, color: 'var(--ink-0)', margin: '4px 0 2px' }}>{v}</div>
-    {sub && <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--rust-deep)' }}>{sub}</div>}
-    <span style={{ position: 'absolute', inset: 4, border: '1px solid var(--hairline)', borderRadius: 2, pointerEvents: 'none' }} />
-  </button>
-);
-
-const SectionHeader = ({ title, right, icon = 'rock' }) => (
-  <div style={{ borderRadius: 'var(--r-3) var(--r-3) 0 0', overflow: 'hidden' }}>
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'linear-gradient(var(--char), #1f150d)' }}>
-      <Seal size={28} icon={icon} />
-      <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 20, color: '#e7d6ba', letterSpacing: '.03em', flex: 1 }}>{title}</h3>
-      {right && <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: '#c89a5a' }}>{right}</span>}
-    </div>
-    <div style={{ height: 2, background: 'var(--rust)', opacity: .6 }} />
-  </div>
-);
-
-const Panel = ({ title, right, icon, children, style }) => (
-  <section style={{ background: 'var(--paper-2)', borderRadius: 'var(--r-3)', boxShadow: 'var(--edge)', overflow: 'hidden', marginBottom: 16, ...style }}>
-    {title && <SectionHeader title={title} right={right} icon={icon} />}
-    <div style={{ padding: '14px 16px' }}>{children}</div>
-  </section>
-);
-
-const Stepper = ({ label, value, onDec, onInc, color = 'var(--arcane)' }) => (
-  <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--paper-1)', borderRadius: 'var(--r-2)', padding: '8px 10px', boxShadow: 'var(--press-sm)' }}>
-    <span style={{ flex: 1, fontFamily: 'var(--font-sc)', fontSize: 12, letterSpacing: '.1em', textTransform: 'uppercase', color: 'var(--ink-2)' }}>{label}</span>
-    <button onClick={onDec} style={stepBtn}>−</button>
-    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 22, color: color, minWidth: 34, textAlign: 'center' }}>{value}</span>
-    <button onClick={onInc} style={stepBtn}>+</button>
-  </div>
-);
-const stepBtn = {
-  width: 32, height: 32, border: 0, borderRadius: 'var(--r-1)', background: 'var(--paper-3)',
-  color: 'var(--rust-deep)', fontSize: 18, cursor: 'pointer', boxShadow: 'var(--press-sm)', lineHeight: 1,
-};
-
-Object.assign(window, { Icon, Seal, Btn, Tag, ResourceBar, Stat, SectionHeader, Panel, Stepper });
+Object.assign(window, { Icon, Btn, Tag, Section, Stepper, PinButton, Modal });
