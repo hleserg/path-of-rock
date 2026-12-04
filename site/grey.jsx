@@ -111,8 +111,11 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
   React.useEffect(() => {
     const ctrl = omenControllerRef.current;
     if (omenSession.status === 'rolling' && omenSession.omen) {
-      // Если анимация была прервана уходом со вкладки — сразу показываем уже выбранный исход
-      finishRun(omenSession.runId, omenSession.omen, omenSession.line);
+      // Если анимация была прервана уходом со вкладки (а не идёт прямо сейчас здесь) — сразу показываем уже выбранный исход
+      const isLocallyRunning = Boolean(activeRunRef.current && activeRunRef.current.runId === omenSession.runId);
+      if (!isLocallyRunning) {
+        finishRun(omenSession.runId, omenSession.omen, omenSession.line);
+      }
       return;
     }
     if (omenSession.status === 'result' && omenSession.omen) {
@@ -163,9 +166,9 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
 
   const animateStone = (runId, pickedOmen, pickedLine) => {
     const t0 = performance.now();
-    const LIFT_END = 100;
-    const DROP_END = 280;
-    const SETTLE_END = 520;
+    const LIFT_END = 110;
+    const DROP_END = 300;
+    const SETTLE_END = 540;
     let swappedPose = false;
 
     const frame = (now) => {
@@ -182,84 +185,83 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
       const sh = shadowRef.current;
 
       if (elapsed < LIFT_END) {
-        // 0–100 мс: короткое поднятие, небольшой поворот, без зависания
+        // 0–110 мс: короткое поднятие, небольшой поворот, без зависания
         const p = elapsed / LIFT_END;
         const ease = 1 - Math.pow(1 - p, 2);
-        const y = -34 * ease;
-        const rot = -8.5 * ease;
+        const y = -48 * ease;
+        const rot = -13 * ease;
         if (el) {
           el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg)`;
           el.style.opacity = '1';
-          el.style.filter = 'drop-shadow(0 16px 20px rgba(0, 0, 0, 0.45))';
+          el.style.filter = 'drop-shadow(0 18px 22px rgba(0, 0, 0, 0.42))';
         }
         if (sh) {
-          sh.style.transform = `translateX(-50%) scaleX(${(1 - 0.28 * ease).toFixed(3)})`;
-          sh.style.opacity = (0.88 - 0.52 * ease).toFixed(2);
+          sh.style.transform = `translateX(-50%) scaleX(${(1 - 0.34 * ease).toFixed(3)})`;
+          sh.style.opacity = (0.88 - 0.56 * ease).toFixed(2);
         }
       } else if (elapsed < DROP_END) {
-        // 100–280 мс: быстрое тяжёлое падение к опоре
+        // 110–300 мс: быстрое тяжёлое падение к опоре
         const p = (elapsed - LIFT_END) / (DROP_END - LIFT_END);
         const grav = p * p;
         if (!swappedPose && p >= 0.42) {
           swappedPose = true;
           setDisplayPose(pickedOmen.id);
         }
-        const y = -34 * (1 - grav) + 3 * grav;
-        const rot = -8.5 * (1 - grav) + 2.8 * grav;
+        const y = -48 * (1 - grav) + 4 * grav;
+        const rot = -13 * (1 - grav) + 4.2 * grav;
         if (el) {
           el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg)`;
           el.style.opacity = '1';
           el.style.filter = 'drop-shadow(0 8px 14px rgba(0, 0, 0, 0.58))';
         }
         if (sh) {
-          const sx = 0.72 + 0.32 * grav;
+          const sx = 0.66 + 0.38 * grav;
           sh.style.transform = `translateX(-50%) scaleX(${sx.toFixed(3)})`;
-          sh.style.opacity = (0.36 + 0.56 * grav).toFixed(2);
+          sh.style.opacity = (0.32 + 0.60 * grav).toFixed(2);
         }
       } else if (elapsed < SETTLE_END) {
-        // 280–520 мс: один короткий тяжёлый качок с затуханием и полная остановка
+        // 300–540 мс: один короткий тяжёлый качок с затуханием и полная остановка
         if (!swappedPose) {
           swappedPose = true;
           setDisplayPose(pickedOmen.id);
         }
         setStagePhase((cur) => (cur === 'settling' ? cur : 'settling'));
         const p = (elapsed - DROP_END) / (SETTLE_END - DROP_END);
-        const damp = Math.exp(-4.2 * p);
+        const damp = Math.exp(-3.8 * p);
 
         if (pickedOmen.id === 'roll') {
-          const prog = Math.pow(p, 1.18);
-          const tx = prog * 128;
+          const prog = Math.pow(p, 1.15);
+          const tx = prog * 136;
           const ty = prog * 8;
-          const rot = prog * 32;
+          const rot = prog * 38;
           const op = p > 0.55 ? 1 - ((p - 0.55) / 0.45) * 0.72 : 1;
           if (el) {
             el.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotate(${rot.toFixed(1)}deg)`;
             el.style.opacity = op.toFixed(2);
           }
           if (sh) {
-            sh.style.transform = `translateX(calc(-50% + ${(prog * 112).toFixed(1)}px)) scaleX(${(1 - prog * 0.45).toFixed(2)})`;
+            sh.style.transform = `translateX(calc(-50% + ${(prog * 116).toFixed(1)}px)) scaleX(${(1 - prog * 0.45).toFixed(2)})`;
             sh.style.opacity = Math.max(0.25, 0.9 - prog * 0.65).toFixed(2);
           }
         } else if (pickedOmen.id === 'edge') {
-          const rock = Math.sin(p * Math.PI * 1.65) * 4.4 * damp;
-          const tx = Math.sin(p * Math.PI) * 2.5 * damp;
-          const ty = (1 - p) * 2.2 * damp;
+          const rock = Math.sin(p * Math.PI * 1.65) * 7.5 * damp;
+          const tx = Math.sin(p * Math.PI) * 3.5 * damp;
+          const ty = (1 - p) * 3.5 * damp;
           if (el) {
             el.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotate(${rock.toFixed(2)}deg)`;
             el.style.opacity = '1';
           }
           if (sh) {
-            sh.style.transform = `translateX(-50%) scaleX(${(1.02 - 0.2 * p).toFixed(3)})`;
+            sh.style.transform = `translateX(-50%) scaleX(${(1.04 - 0.22 * p).toFixed(3)})`;
             sh.style.opacity = '0.86';
           }
         } else if (pickedOmen.id === 'mute') {
-          // Глухой короткий стук, затем краткое потускнение — «просто камень»
-          const ty = (1 - p) * 2.5 * damp;
+          const ty = (1 - p) * 3.5 * damp;
           const dim = Math.sin(p * Math.PI);
           if (el) {
             el.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0) rotate(0deg)`;
             el.style.opacity = '1';
-            el.style.filter = `drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55)) saturate(${(1 - 0.45 * dim).toFixed(2)}) brightness(${(1 - 0.14 * dim).toFixed(2)})`;
+            el.style.filter = `drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55)) saturate(${(1 - 0.45 * dim).toFixed(2)}) brightness(${(1 - 0.16 * dim).toFixed(2)})`;
           }
           if (sh) {
             sh.style.transform = 'translateX(-50%) scaleX(1)';
@@ -267,19 +269,19 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
           }
         } else {
           // flat: тяжёлый одиночный качок и плотная посадка
-          const rock = Math.sin(p * Math.PI * 1.45) * 2.6 * damp;
-          const ty = (1 - p) * 2.6 * damp;
+          const rock = Math.sin(p * Math.PI * 1.45) * 4.8 * damp;
+          const ty = (1 - p) * 3.5 * damp;
           if (el) {
             el.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0) rotate(${rock.toFixed(2)}deg)`;
             el.style.opacity = '1';
           }
           if (sh) {
-            sh.style.transform = `translateX(-50%) scaleX(${(1.04 - 0.04 * p).toFixed(3)})`;
+            sh.style.transform = `translateX(-50%) scaleX(${(1.06 - 0.06 * p).toFixed(3)})`;
             sh.style.opacity = '0.88';
           }
         }
       } else {
-        // 520 мс: движение завершено, 520–680 мс — плавное появление текста (160 мс в CSS)
+        // 540 мс: движение завершено, 540–700 мс — плавное появление текста
         finishRun(runId, pickedOmen, pickedLine);
         return;
       }

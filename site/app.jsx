@@ -46,6 +46,14 @@ const App = () => {
     setRequest({ label, target, _id: Date.now() });
   }, []);
 
+  const rollAttack = React.useCallback((attack, onAttackDone) => {
+    setRequest({ label: attack.name, target: attack.target, attack, onAttackDone, _id: Date.now() });
+  }, []);
+
+  const closeRoll = React.useCallback(() => {
+    setRequest(null);
+  }, []);
+
   const greyAway = Boolean(state.thrown || (state.conds && state.conds.lost));
   const returnGrey = () => patch((s) => ({ thrown: false, conds: { ...s.conds, lost: false } }));
 
@@ -193,6 +201,7 @@ const App = () => {
         state={state}
         patch={patch}
         roll={roll}
+        rollAttack={rollAttack}
         pin={chronicle.pin}
         onTogglePin={togglePin}
         highlightDomId={highlightDomId}
@@ -335,7 +344,7 @@ const App = () => {
           })}
         </nav>
 
-        <window.DiceRoller request={request} onClose={() => setRequest(null)} />
+        <window.DiceRoller request={request} onClose={closeRoll} />
       </div>
     </div>
   );

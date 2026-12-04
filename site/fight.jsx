@@ -132,7 +132,7 @@ const StatusLine = ({ cls, tag, children }) => {
   );
 };
 
-const FightPage = ({ char, state, patch, roll, pin, onTogglePin, highlightDomId }) => {
+const FightPage = ({ char, state, patch, roll, rollAttack, pin, onTogglePin, highlightDomId }) => {
   const setHp = (v) => patch({ hp: window.clamp(v, -char.hpMax * 5, char.hpMax) });
   const setFp = (v) => patch({ fp: window.clamp(v, -char.fpMax, char.fpMax) });
   const st = hpStatus(state.hp, char.hpMax);
@@ -141,6 +141,13 @@ const FightPage = ({ char, state, patch, roll, pin, onTogglePin, highlightDomId 
   const doAttack = (atk) => {
     if (state.conds && state.conds.lost) {
       setAtkOut({ blocked: true, nonce: Date.now() });
+      return;
+    }
+    if (typeof rollAttack === 'function') {
+      rollAttack(atk, ({ hit, dmg }) => {
+        setAtkOut({ atk, hit, dmg, nonce: Date.now() });
+        if (atk.isThrow) patch({ thrown: true });
+      });
       return;
     }
     const hit = window.roll3d6(atk.target);
