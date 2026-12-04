@@ -1,0 +1,203 @@
+{
+  "source_url": "https://path-of-rock.netlify.app/",
+  "captured_date": "2026-12-04",
+  "source_sha256": "9344203b27973b67870e1738a555bc81a1d2b1dbcc1a62c6ec9ec762ca1cf635",
+  "source_bytes": 3153638,
+  "raw_snapshot": "snapshots/published-2026-12-04.html",
+  "repository": "https://github.com/hleserg/path-of-rock",
+  "method": "Decoded the published bundler manifest: base64 then gzip. Replaced resource UUIDs with local paths. Moved the two inline stylesheets to site/styles.css and site/layout.css in their original order. Preserved all JS/JSX/vendor/font bytes and script order. Verified vendor SRI hashes.",
+  "assets": [
+    {
+      "bundle_id": "8d4f4d73-21cf-4c07-b80b-b2508ca2b226",
+      "path": "site/vendor/react.development.js",
+      "mime": "text/javascript",
+      "bytes": 109931,
+      "sha256": "28348fef6cb0ed8b2ceeb22deaf824428fd13875d84c73d38f77dd216fc24e7f",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "583a4c9a-adb7-4d55-93a3-c074529419e6",
+      "path": "site/vendor/react-dom.development.js",
+      "mime": "text/javascript",
+      "bytes": 1080227,
+      "sha256": "f9044a5e9c39db8bb1a204dff924e526ec0a621e695bb69de1035811be8709e4",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "a1570bc9-e755-4371-a04b-259074bf7df7",
+      "path": "site/vendor/babel.min.js",
+      "mime": "text/javascript",
+      "bytes": 3137752,
+      "sha256": "2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "dbda65d9-6cb1-442c-9f26-5c0be0162d92",
+      "path": "site/data.js",
+      "mime": "application/javascript",
+      "bytes": 24538,
+      "sha256": "4ee323eed6a6da356df0fb2ca5bc0c1f445947241798a777ab8bec28d11bfc76",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "67fd047c-2d6e-480e-bcdb-407b499d5b74",
+      "path": "site/dice.jsx",
+      "mime": "application/javascript",
+      "bytes": 7424,
+      "sha256": "05cbca6bea0a7403572651dbf0b16129fa422006eeb14e082447bee51613f00f",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "5cfc4dba-a45d-460a-937c-deea8f5178aa",
+      "path": "site/grey.jsx",
+      "mime": "application/javascript",
+      "bytes": 19104,
+      "sha256": "fc5b025c533807135eb8de3729d19b9de0dac83ef0ce4dcb364377c1679c3693",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "8357ba79-314c-4f0d-974f-75156cd520dc",
+      "path": "site/fight.jsx",
+      "mime": "application/javascript",
+      "bytes": 16543,
+      "sha256": "aa2a57df6f96fc58fc668e7a549ef152349bbf58e231261af41821b71bd2c3e4",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "0f9a9c17-fa80-4d86-8b60-db827641d0f3",
+      "path": "site/store.js",
+      "mime": "application/javascript",
+      "bytes": 3973,
+      "sha256": "e63a159e9addf0c8a2c87a1c28e6827d993fcb2a96de812eba7433e9bab9fd6a",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "2baf9b1d-2bed-466f-8cb9-865b4ba11204",
+      "path": "site/sheet.jsx",
+      "mime": "application/javascript",
+      "bytes": 12129,
+      "sha256": "5372d8d1380a0cf0f6e8efffc62ec261b696e15ddfd1a41c7b125b1eea67ebaf",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "ec717b3e-9d58-496a-8eb6-90ef8ecc1328",
+      "path": "site/lore.jsx",
+      "mime": "application/javascript",
+      "bytes": 7258,
+      "sha256": "bc960ed6a4d826f8a9b5efd6e55229fa09a25ddf7818294926eb3a6f6b70e5d6",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "52c738fb-15ae-457e-ba3e-f8ef016bd86e",
+      "path": "site/app.jsx",
+      "mime": "application/javascript",
+      "bytes": 5087,
+      "sha256": "d192a655c18b438d1c36eb3b0630fcf12b5e86f69eb082fe18f5d69674def381",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "dbe90d65-de1b-4e53-b1e9-4f0d985a4e18",
+      "path": "site/ui.jsx",
+      "mime": "application/javascript",
+      "bytes": 7135,
+      "sha256": "0bf75730421ff187405e43b7800f2ee2ed1fe0e67cc9d6b4a458764318df22f1",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "21e683a9-9ec4-4878-97a2-525cc4edbe1d",
+      "path": "site/icons.js",
+      "mime": "application/javascript",
+      "bytes": 60217,
+      "sha256": "3361c04b1e53ec3fca8e573e4a0aa99d9e07c029b4c78d6d7265ccd52577fe0c",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "b4a543eb-777e-42a3-9902-f66d8324f183",
+      "path": "site/fonts/forum-400-normal.ttf",
+      "mime": "font/ttf",
+      "bytes": 303316,
+      "sha256": "5c9fbe9c4ce76d0269f5088d921d57e58082fd9c28433eacb6de95baf938adf8",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "44bf0fed-791d-417c-afcc-c9deb4cce868",
+      "path": "site/fonts/spectral-400-normal.ttf",
+      "mime": "font/ttf",
+      "bytes": 261088,
+      "sha256": "c89021dc20720c8d0dcf40b0b2f6e00c13665fa8041717f581396f51b8c78f5d",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "87541e4a-3c35-4a5d-accf-860ac24151fc",
+      "path": "site/fonts/spectral-500-normal.ttf",
+      "mime": "font/ttf",
+      "bytes": 272920,
+      "sha256": "f385bc588599c879112272711d4acecc126674009d747a27284f59e93a240e83",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "d0d2487e-8d9d-450a-b3c4-0762d48c1f4e",
+      "path": "site/fonts/spectral-600-normal.ttf",
+      "mime": "font/ttf",
+      "bytes": 273068,
+      "sha256": "5f86915a744832ecf6e4a17ab04bea091b9fa992ef5164ff65ae34c1da2fe94b",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "76e24b0e-246e-425f-9efa-18d40e0df2d4",
+      "path": "site/fonts/spectral-700-normal.ttf",
+      "mime": "font/ttf",
+      "bytes": 273220,
+      "sha256": "70ddb1ec6ae3b0b8d0c79231f670de786978f19baeba2130757526e407aebf9b",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "b48d67b0-d4d3-44ac-a14f-69c327b3c495",
+      "path": "site/fonts/spectral-400-italic.ttf",
+      "mime": "font/ttf",
+      "bytes": 270468,
+      "sha256": "7ec97244259db4008c4b1224c7914e5371c797c0044af9d85c2d761ba0e5f787",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "a4c57274-0557-49ff-a5d2-f0d2798f743d",
+      "path": "site/fonts/spectral-500-italic.ttf",
+      "mime": "font/ttf",
+      "bytes": 284312,
+      "sha256": "82388c41e76d6417ce9947418fa2cda1ed99f24d4ff295b2f05572178127663f",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "64291d1a-66ed-4302-82f8-96aef5ac6464",
+      "path": "site/fonts/spectral-sc-400-normal.ttf",
+      "mime": "font/ttf",
+      "bytes": 260936,
+      "sha256": "11b89ee8eff243c4068a9fc105650f8d90005b288f90c98c6d40fecd85a0306d",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "41a73a12-75f3-4214-90ca-ba18c685bfb7",
+      "path": "site/fonts/spectral-sc-500-normal.ttf",
+      "mime": "font/ttf",
+      "bytes": 272768,
+      "sha256": "68169569f117fd5aa62dc443cc99683a492922b00fdc3be6df7ccf59dadd8418",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "622461b5-da42-4f09-9f11-67175dbcb0da",
+      "path": "site/fonts/spectral-sc-600-normal.ttf",
+      "mime": "font/ttf",
+      "bytes": 272916,
+      "sha256": "7b907d97835d68c84abe35c6a3294aeedf7ac271ced70292502019b667034477",
+      "content_unchanged": true
+    },
+    {
+      "bundle_id": "36b0812b-78ff-4196-86c6-0df2ae638a04",
+      "path": "site/fonts/pt-mono-400-normal.ttf",
+      "mime": "font/ttf",
+      "bytes": 185912,
+      "sha256": "cbe732b3b8fd211fd986ebdfc9b870ddeca4faab0bb5425fc509b37f9b4ac804",
+      "content_unchanged": true
+    }
+  ]
+}

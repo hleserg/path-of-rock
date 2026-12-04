@@ -1,0 +1,143 @@
+{
+  "scope": "Only the listed third-party resources. No license for the original Path of Rock project is selected or granted by this directory.",
+  "verified_at_utc": "2026-12-04T10:32:09+00:00",
+  "font_repository_ref": "ea38d571f5afd617cab890d5e86377c75ced3e99",
+  "font_ref_source_url": "https://api.github.com/repos/google/fonts/commits/main",
+  "components": [
+    {
+      "name": "React",
+      "version": "18.3.1",
+      "license": "MIT",
+      "local_files": [
+        "site/vendor/react.development.js"
+      ],
+      "artifact_sha256": "28348fef6cb0ed8b2ceeb22deaf824428fd13875d84c73d38f77dd216fc24e7f",
+      "license_file": "React-18.3.1-MIT.txt",
+      "license_source_url": "https://raw.githubusercontent.com/facebook/react/v18.3.1/LICENSE",
+      "license_sha256": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+      "version_source_url": "https://raw.githubusercontent.com/facebook/react/v18.3.1/packages/react/package.json",
+      "local_version_evidence": "ReactVersion = '18.3.1'"
+    },
+    {
+      "name": "ReactDOM",
+      "version": "18.3.1",
+      "license": "MIT",
+      "local_files": [
+        "site/vendor/react-dom.development.js"
+      ],
+      "artifact_sha256": "f9044a5e9c39db8bb1a204dff924e526ec0a621e695bb69de1035811be8709e4",
+      "license_file": "React-18.3.1-MIT.txt",
+      "license_source_url": "https://raw.githubusercontent.com/facebook/react/v18.3.1/LICENSE",
+      "license_sha256": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+      "version_source_url": "https://raw.githubusercontent.com/facebook/react/v18.3.1/packages/react-dom/package.json",
+      "local_version_evidence": "ReactVersion = '18.3.1'"
+    },
+    {
+      "name": "Babel Standalone",
+      "version": "7.29.0",
+      "license": "MIT",
+      "local_files": [
+        "site/vendor/babel.min.js"
+      ],
+      "artifact_sha256": "2623a9e22809915ce789b4461154e277ddce520d5a4320c14d44332a5d0dcea0",
+      "license_file": "Babel-Standalone-7.29.0-MIT.txt",
+      "license_source_url": "https://raw.githubusercontent.com/babel/babel/v7.29.0/LICENSE",
+      "license_sha256": "117da2af0d4ce0fe1c8e19b5cff9dcd806adf973d328d27b11d4448c4ff24f76",
+      "version_source_url": "https://raw.githubusercontent.com/babel/babel/v7.29.0/packages/babel-standalone/package.json",
+      "local_version_evidence": "e.version=\"7.29.0\""
+    },
+    {
+      "name": "Forum",
+      "version": "Version 1.000",
+      "license": "OFL-1.1",
+      "local_files": [
+        "site/fonts/forum-400-normal.ttf"
+      ],
+      "license_file": "Forum-OFL.txt",
+      "license_source_url": "https://raw.githubusercontent.com/google/fonts/ea38d571f5afd617cab890d5e86377c75ced3e99/ofl/forum/OFL.txt",
+      "license_sha256": "1bfe7d2aca99042eabf37079152fef8abdda2c36dad454ae89b858a3cb1078c5",
+      "version_source_url": "https://raw.githubusercontent.com/google/fonts/ea38d571f5afd617cab890d5e86377c75ced3e99/ofl/forum/Forum-Regular.ttf",
+      "version_evidence": "TTF name table, nameID 5; representative local font is byte-identical to the official source at the URL above.",
+      "representative_local_file": "site/fonts/forum-400-normal.ttf",
+      "representative_sha256": "5c9fbe9c4ce76d0269f5088d921d57e58082fd9c28433eacb6de95baf938adf8",
+      "embedded_copyright": "Copyright (c) 2011, Denis Masharov <denis.masharov@gmail.com>. This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: http://scripts.sil.org/OFL"
+    },
+    {
+      "name": "Spectral",
+      "version": "Version 2.005; ttfautohint (v1.8.4.7-5d5b)",
+      "license": "OFL-1.1",
+      "local_files": [
+        "site/fonts/spectral-400-italic.ttf",
+        "site/fonts/spectral-400-normal.ttf",
+        "site/fonts/spectral-500-italic.ttf",
+        "site/fonts/spectral-500-normal.ttf",
+        "site/fonts/spectral-600-normal.ttf",
+        "site/fonts/spectral-700-normal.ttf"
+      ],
+      "license_file": "Spectral-OFL.txt",
+      "license_source_url": "https://raw.githubusercontent.com/google/fonts/ea38d571f5afd617cab890d5e86377c75ced3e99/ofl/spectral/OFL.txt",
+      "license_sha256": "501d6ceca8e552630fe3aa9442b9a818565680a1a2f79f3fb8c13d6f309a9e98",
+      "version_source_url": "https://raw.githubusercontent.com/google/fonts/ea38d571f5afd617cab890d5e86377c75ced3e99/ofl/spectral/Spectral-Regular.ttf",
+      "version_evidence": "TTF name table, nameID 5; representative local font is byte-identical to the official source at the URL above.",
+      "representative_local_file": "site/fonts/spectral-400-normal.ttf",
+      "representative_sha256": "c89021dc20720c8d0dcf40b0b2f6e00c13665fa8041717f581396f51b8c78f5d",
+      "embedded_copyright": "Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral)"
+    },
+    {
+      "name": "Spectral SC",
+      "version": "Version 2.005; ttfautohint (v1.8.4.7-5d5b)",
+      "license": "OFL-1.1",
+      "local_files": [
+        "site/fonts/spectral-sc-400-normal.ttf",
+        "site/fonts/spectral-sc-500-normal.ttf",
+        "site/fonts/spectral-sc-600-normal.ttf"
+      ],
+      "license_file": "Spectral-SC-OFL.txt",
+      "license_source_url": "https://raw.githubusercontent.com/google/fonts/ea38d571f5afd617cab890d5e86377c75ced3e99/ofl/spectralsc/OFL.txt",
+      "license_sha256": "501d6ceca8e552630fe3aa9442b9a818565680a1a2f79f3fb8c13d6f309a9e98",
+      "version_source_url": "https://raw.githubusercontent.com/google/fonts/ea38d571f5afd617cab890d5e86377c75ced3e99/ofl/spectralsc/SpectralSC-Regular.ttf",
+      "version_evidence": "TTF name table, nameID 5; representative local font is byte-identical to the official source at the URL above.",
+      "representative_local_file": "site/fonts/spectral-sc-400-normal.ttf",
+      "representative_sha256": "11b89ee8eff243c4068a9fc105650f8d90005b288f90c98c6d40fecd85a0306d",
+      "embedded_copyright": "Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral)"
+    },
+    {
+      "name": "PT Mono",
+      "version": "Version 1.001W OFL",
+      "license": "OFL-1.1",
+      "local_files": [
+        "site/fonts/pt-mono-400-normal.ttf"
+      ],
+      "license_file": "PT-Mono-OFL.txt",
+      "license_source_url": "https://raw.githubusercontent.com/google/fonts/ea38d571f5afd617cab890d5e86377c75ced3e99/ofl/ptmono/OFL.txt",
+      "license_sha256": "511125dc85198375795fdbc109d088654d3b7f9dbd3ccb7bf93d844aef0b153c",
+      "version_source_url": "https://raw.githubusercontent.com/google/fonts/ea38d571f5afd617cab890d5e86377c75ced3e99/ofl/ptmono/PTM55FT.ttf",
+      "version_evidence": "TTF name table, nameID 5; representative local font is byte-identical to the official source at the URL above.",
+      "representative_local_file": "site/fonts/pt-mono-400-normal.ttf",
+      "representative_sha256": "cbe732b3b8fd211fd986ebdfc9b870ddeca4faab0bb5425fc509b37f9b4ac804",
+      "embedded_copyright": "Copyright © 2010 ParaType Inc., ParaType Ltd. All rights reserved.",
+      "note": "The official OFL.txt copyright line says 2011; the byte-identical upstream/local TTF embeds 2010. The official license text and original TTF metadata are preserved unchanged."
+    },
+    {
+      "name": "Game-icons.net icons",
+      "version": null,
+      "license": "CC-BY-3.0",
+      "local_files": [
+        "site/icons.js"
+      ],
+      "artifact_sha256": "3361c04b1e53ec3fca8e573e4a0aa99d9e07c029b4c78d6d7265ccd52577fe0c",
+      "attribution_file": "Game-Icons-CC-BY-3.0.txt",
+      "authors": [
+        "Lorc",
+        "Delapouite",
+        "sbed"
+      ],
+      "author_evidence": "/* icons.js — game-icons.net (CC BY 3.0: Lorc, Delapouite, sbed). Inline-SVG, tint via CSS color. */",
+      "icon_count": 37,
+      "source_url": "https://game-icons.net/about.html",
+      "license_url": "https://creativecommons.org/licenses/by/3.0/",
+      "legal_code_url": "https://creativecommons.org/licenses/by/3.0/legalcode.en",
+      "note": "An official license URI and attribution are provided. No upstream icon revision or per-icon author mapping is claimed."
+    }
+  ]
+}

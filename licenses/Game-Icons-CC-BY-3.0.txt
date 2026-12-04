@@ -1,0 +1,27 @@
+Game-icons.net icons used in site/icons.js
+
+Icons made by Lorc, Delapouite and sbed. Available on https://game-icons.net.
+Licensed under Creative Commons Attribution 3.0 Unported (CC BY 3.0).
+
+License: https://creativecommons.org/licenses/by/3.0/
+Legal code: https://creativecommons.org/licenses/by/3.0/legalcode.en
+Official attribution guidance: https://game-icons.net/about.html
+
+Authors and source links listed by Game-icons.net:
+- Lorc: https://lorcblog.blogspot.com
+- Delapouite: https://delapouite.com
+- sbed: https://opengameart.org/content/95-game-icons
+
+Changes visible in the recovered asset: SVG paths are embedded in a JavaScript
+object, and fill="currentColor" enables interface tinting through CSS color.
+
+This author list is preserved from the original first-line credit in site/icons.js.
+Individual icon-to-author assignments and the upstream revision of every SVG
+have not been independently established. The identifiers below are the keys
+present in the recovered file, not newly assigned authorship claims.
+
+Included icon identifiers:
+backpack, book-cover, bordered-shield, brain, bread, broadsword, checked-shield, crossed-swords, dripping-knife, heart, leather-armor, potion-ball, primitive-torch, rock, rolling-dices, rope-coil, round-bottom-flask, run, scroll-unfurled, skills, skull-crack, spiked-mace, water-flask, weight-lifting-up, conversation, fist, footprint, health-normal, meat, prayer, public-speaker, wood-stick, thrown-rock, stone-sphere, throwing-ball, visored-helm, abdominal-armor.
+
+This notice applies to these third-party icons only. It does not license the
+project's original code, text, artwork or other assets.
