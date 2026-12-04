@@ -63,6 +63,7 @@ window.CHAR = {
     'Косится на магов',
   ],
   attacks: [
+    { id: 'heavy-mace', name: 'Мощная палица', icon: 'spiked-mace', skill: 'Топор/Булава', target: 13, dn: 3, dm: 3, dmg: '3d+3', tip: 'Размашистый +3 · несбалансир. (нельзя бить и парир. в один ход).', after: '«Серый вёл мою руку.»' },
     { id: 'mace', name: 'Булава двуручная', icon: 'spiked-mace', skill: 'Топор/Булава', target: 13, dn: 3, dm: 0, dmg: '3d', tip: 'Размах на две руки. Черепа вдребезги.', after: '«Серый вёл мою руку.»' },
     { id: 'fist', name: 'Кулак', icon: 'fist', skill: 'Драка', target: 13, dn: 1, dm: 1, dmg: '1d+1', tip: 'Дробящий. По морде.', after: 'Дробящий. По морде.' },
     { id: 'bonk', name: 'Удар Серым', icon: 'rock', skill: 'Топор/Булава', target: 13, dn: 3, dm: -1, dmg: '3d−1', tip: 'Булыжником божьим.', after: '«Теперь и ты слышал Серого.»' },
@@ -70,6 +71,7 @@ window.CHAR = {
   ],
   inventory: [
     { name: 'Серый (священный булыжник)', note: 'бог', icon: 'rock', cat: 'Святыни', sacred: true },
+    { name: 'Мощная палица', note: '3d+3 дробящий · размашистый +3 · несбалансир.', icon: 'spiked-mace', cat: 'Оружие' },
     { name: 'Булава двуручная', note: '3d дробящий', icon: 'spiked-mace', cat: 'Оружие' },
     { name: 'Удар Серым', note: 'булыжник · 3d−1', icon: 'rock', cat: 'Оружие' },
     { name: 'Рабочий нож', note: 'нож · 1d−1', icon: 'dripping-knife', cat: 'Оружие' },
