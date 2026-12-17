@@ -579,3 +579,89 @@
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.85); }
 }
+
+/* ---------- МИНИАТЮРЫ ИЛЛЮСТРАЦИЙ (Nano Banana 3) ---------- */
+.art-thumb-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  overflow: hidden;
+  background: var(--bg-deep);
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+
+.art-thumb-btn:hover {
+  border-color: var(--fg-muted);
+}
+
+.art-thumb-img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+}
+
+.art-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.art-strip .art-thumb-img {
+  aspect-ratio: 1 / 1;
+  max-height: none;
+}
+
+/* ---------- РЫБАЛКА У ВОДЫ ---------- */
+.fish-scene {
+  position: relative;
+  width: 100%;
+  height: 150px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--rule);
+  overflow: hidden;
+  background: #101617;
+  user-select: none;
+  transition: border-color 160ms ease;
+}
+
+.fish-bobber {
+  transform: translate(160px, 82px);
+  transition: transform 140ms ease;
+}
+
+.fish-bobber.is-idle {
+  animation: fish-float 2.4s ease-in-out infinite;
+}
+
+.fish-bobber.is-nibble {
+  animation: fish-dip 0.34s ease-in-out infinite;
+}
+
+.fish-bobber.is-bite {
+  transform: translate(160px, 98px);
+}
+
+@keyframes fish-float {
+  0%, 100% { transform: translate(160px, 82px); }
+  50% { transform: translate(160px, 85px); }
+}
+
+@keyframes fish-dip {
+  0%, 100% { transform: translate(160px, 82px); }
+  50% { transform: translate(160px, 89px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fish-bobber.is-idle,
+  .fish-bobber.is-nibble {
+    animation: none !important;
+  }
+  .fish-bobber {
+    transition: none !important;
+  }
+}

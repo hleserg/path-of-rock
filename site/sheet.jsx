@@ -11,6 +11,7 @@ const GEAR_ICON_MAP = {
   'meat': 'supplies',
   'water-flask': 'supplies',
   'scroll-unfurled': 'nav-sheet',
+  'fishing': 'fish',
 };
 
 const SheetPage = ({ char, roll, onExportPdf, pdfBusy, pdfStatus }) => (
@@ -193,10 +194,58 @@ const GearPage = ({
   onExportPdf,
   pdfBusy,
   pdfStatus,
+  imageGenEnabled = false,
+  openArtStudio,
+  artVersion = 0,
+  installPrompt,
+  isStandalone = false,
+  isIos = false,
+  onClearInstallPrompt,
 }) => {
   const [name, setName] = React.useState('');
   const [note, setNote] = React.useState('');
   const [openRows, setOpenRows] = React.useState({});
+  const [itemThumbs, setItemThumbs] = React.useState({});
+  const [fishingOpen, setFishingOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    let alive = true;
+    const urls = [];
+    if (!window.ArtStore || typeof window.ArtStore.listArtByPrefix !== 'function') {
+      setItemThumbs({});
+      return;
+    }
+    window.ArtStore.listArtByPrefix('item:', 50).then((records) => {
+      if (!alive) return;
+      const map = {};
+      (records || []).forEach((rec) => {
+        if (rec && rec.key && rec.blob) {
+          const u = URL.createObjectURL(rec.blob);
+          urls.push(u);
+          map[rec.key] = u;
+        }
+      });
+      setItemThumbs(map);
+    }).catch(() => {
+      if (alive) setItemThumbs({});
+    });
+    return () => {
+      alive = false;
+      urls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
+    };
+  }, [artVersion, state.inv.length]);
+
+  const hasFishingRod = React.useMemo(
+    () => (state.inv || []).some((it) => /удочк/i.test((it && it.name) || '')),
+    [state.inv]
+  );
+
+  const addFishingRod = () => {
+    if (hasFishingRod) return;
+    patch((s) => ({
+      inv: [...s.inv, { name: 'Удочка', note: 'для тихой рыбалки у пустошных луж', icon: 'fishing', cat: 'Прочее' }],
+    }));
+  };
 
   const add = () => {
     const nm = name.trim();
@@ -243,7 +292,22 @@ const GearPage = ({
 
               {items.map(({ it, idx }, j) => {
                 const hasNote = Boolean(it.note && it.note.trim());
+                const artKey = 'item:' + (it.name || '').trim().toLowerCase();
+                const thumbUrl = itemThumbs[artKey] || '';
+                const canExpand = hasNote || imageGenEnabled || Boolean(thumbUrl);
                 const isOpen = Boolean(openRows[idx]);
+                const openItemArt = () => {
+                  if (typeof openArtStudio !== 'function') return;
+                  openArtStudio({
+                    mode: 'item',
+                    style: 'relic',
+                    allowStyleChoice: false,
+                    title: it.name,
+                    subject: it.name,
+                    extra: it.note || '',
+                    artKey,
+                  });
+                };
                 return (
                   <div
                     key={idx}
@@ -253,7 +317,7 @@ const GearPage = ({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      {hasNote ? (
+                      {canExpand ? (
                         <button
                           type="button"
                           onClick={() => toggleRow(idx)}
@@ -329,9 +393,30 @@ const GearPage = ({
                       )}
                     </div>
 
-                    {hasNote && isOpen && (
-                      <div style={{ marginTop: 6, paddingLeft: 30, fontSize: 14, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
-                        {it.note}
+                    {canExpand && isOpen && (
+                      <div style={{ marginTop: 8, paddingLeft: 30, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {hasNote && (
+                          <div style={{ fontSize: 14, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
+                            {it.note}
+                          </div>
+                        )}
+                        {thumbUrl && (
+                          <button
+                            type="button"
+                            className="art-thumb-btn"
+                            onClick={openItemArt}
+                            aria-label={'Открыть рисунок: ' + it.name}
+                          >
+                            <img src={thumbUrl} alt="" className="art-thumb-img" />
+                          </button>
+                        )}
+                        {imageGenEnabled && typeof openArtStudio === 'function' && (
+                          <div>
+                            <Btn variant="ghost" size="sm" onClick={openItemArt}>
+                              <Icon name="image" size={15} /> {thumbUrl ? 'Открыть / перерисовать' : 'Нарисовать предмет'}
+                            </Btn>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -372,6 +457,56 @@ const GearPage = ({
       </Section>
 
       <Section
+        title="Рыбалка у воды"
+        subtitle="Тихая мини-игра на один палец, пока ходят другие."
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <Btn variant="sec" onClick={() => setFishingOpen(true)} style={{ width: '100%' }}>
+            <Icon name="fish" size={17} /> Порыбачить
+          </Btn>
+          {!hasFishingRod && (
+            <Btn variant="ghost" size="sm" onClick={addFishingRod} style={{ width: '100%' }}>
+              <Icon name="plus" size={15} /> Добавить удочку в скарб
+            </Btn>
+          )}
+        </div>
+      </Section>
+
+      {window.FishingModal && (
+        <window.FishingModal
+          open={fishingOpen}
+          onClose={() => setFishingOpen(false)}
+          onTakeToInv={(item) => {
+            patch((s) => ({
+              inv: [
+                ...s.inv,
+                {
+                  name: item.name,
+                  note: 'выловлено удочкой · ' + item.shortNote,
+                  icon: item.invIcon || 'scroll-unfurled',
+                  cat: item.invCat || 'Прочее',
+                },
+              ],
+            }));
+          }}
+          onAddOffering={() => patch((s) => ({ offerings: (s.offerings || 0) + 1 }))}
+          imageGenEnabled={imageGenEnabled}
+          onDrawCatch={(item) => {
+            if (typeof openArtStudio !== 'function') return;
+            openArtStudio({
+              mode: 'catch',
+              style: 'relic',
+              allowStyleChoice: false,
+              title: item.name,
+              subject: item.name,
+              extra: item.shortNote || '',
+              artKey: 'catch:' + item.id,
+            });
+          }}
+        />
+      )}
+
+      <Section
         title="Приношения Серому"
         subtitle="Гладкие камешки с пути — родня бога. Кабан их бережёт."
       >
@@ -395,6 +530,10 @@ const GearPage = ({
         onExportPdf={onExportPdf}
         pdfBusy={pdfBusy}
         pdfStatus={pdfStatus}
+        installPrompt={installPrompt}
+        isStandalone={isStandalone}
+        isIos={isIos}
+        onClearInstallPrompt={onClearInstallPrompt}
       />
     </React.Fragment>
   );
@@ -409,6 +548,10 @@ const SaveManager = ({
   onExportPdf,
   pdfBusy,
   pdfStatus,
+  installPrompt,
+  isStandalone = false,
+  isIos = false,
+  onClearInstallPrompt,
 }) => {
   const [msg, setMsg] = React.useState(null); // { kind: 'ok' | 'error', text }
   const [confirm, setConfirm] = React.useState(false);
@@ -544,6 +687,28 @@ const SaveManager = ({
             <Icon name="upload" size={16} /> Загрузить из файла
           </Btn>
         </div>
+
+        {!isStandalone && installPrompt && (
+          <Btn
+            variant="sec"
+            onClick={async () => {
+              try {
+                installPrompt.prompt();
+                await installPrompt.userChoice;
+              } catch (e) {}
+              if (typeof onClearInstallPrompt === 'function') onClearInstallPrompt();
+            }}
+            style={{ width: '100%' }}
+          >
+            <Icon name="download" size={16} /> Установить как приложение
+          </Btn>
+        )}
+
+        {!isStandalone && !installPrompt && isIos && (
+          <div style={{ fontSize: 13, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
+            Чтобы поставить на экран iPhone: нажми «Поделиться» в Safari → «На экран „Домой“».
+          </div>
+        )}
       </div>
 
       <input ref={fileRef} type="file" accept="application/json,.json" onChange={onFile} style={{ display: 'none' }} />

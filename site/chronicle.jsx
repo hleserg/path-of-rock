@@ -23,6 +23,9 @@ const ChronicleSection = ({
   highlightDomId,
   onCreatePromiseFromEntry,
   onScrollToDomId,
+  imageGenEnabled = false,
+  openArtStudio,
+  artVersion = 0,
 }) => {
   const entries = React.useMemo(
     () => [...(chronicle.entries || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
@@ -39,6 +42,34 @@ const ChronicleSection = ({
   const [editingId, setEditingId] = React.useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = React.useState(null);
   const [undoEntry, setUndoEntry] = React.useState(null);
+  const [entryThumbs, setEntryThumbs] = React.useState({});
+
+  React.useEffect(() => {
+    let alive = true;
+    const urls = [];
+    if (!window.ArtStore || typeof window.ArtStore.listArtByPrefix !== 'function') {
+      setEntryThumbs({});
+      return;
+    }
+    window.ArtStore.listArtByPrefix('entry:', 50).then((records) => {
+      if (!alive) return;
+      const map = {};
+      (records || []).forEach((rec) => {
+        if (rec && rec.key && rec.blob) {
+          const u = URL.createObjectURL(rec.blob);
+          urls.push(u);
+          map[rec.key] = u;
+        }
+      });
+      setEntryThumbs(map);
+    }).catch(() => {
+      if (alive) setEntryThumbs({});
+    });
+    return () => {
+      alive = false;
+      urls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
+    };
+  }, [artVersion, entries.length]);
 
   // Поля формы
   const [fact, setFact] = React.useState('');
@@ -263,6 +294,19 @@ const ChronicleSection = ({
             const isExpanded = Boolean(expandedMap[entry.id]);
             const hasInterp = Boolean(entry.interpretation && entry.interpretation.trim());
             const hasTakeaway = Boolean(entry.takeaway && entry.takeaway.trim());
+            const thumbUrl = entryThumbs['entry:' + entry.id] || '';
+            const openEntryArt = () => {
+              if (typeof openArtStudio !== 'function') return;
+              openArtStudio({
+                mode: 'chronicle',
+                style: 'scratch',
+                allowStyleChoice: true,
+                title: 'Нарисовать сцену',
+                subject: entry.fact,
+                extra: [entry.interpretation, entry.takeaway].filter(Boolean).join(' · '),
+                artKey: 'entry:' + entry.id,
+              });
+            };
 
             return (
               <article
@@ -295,6 +339,18 @@ const ChronicleSection = ({
                 <p style={{ margin: 0, fontSize: 16, color: 'var(--fg)', lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                   {entry.fact}
                 </p>
+
+                {thumbUrl && (
+                  <button
+                    type="button"
+                    className="art-thumb-btn"
+                    onClick={openEntryArt}
+                    aria-label="Открыть иллюстрацию к случаю"
+                    style={{ marginTop: 10 }}
+                  >
+                    <img src={thumbUrl} alt="" className="art-thumb-img" />
+                  </button>
+                )}
 
                 {/* Раскрываемое толкование «Как понял Кабан» */}
                 {hasInterp && (
@@ -394,6 +450,15 @@ const ChronicleSection = ({
                     >
                       <Icon name="plus" size={14} /> Дать слово
                     </button>
+                    {imageGenEnabled && typeof openArtStudio === 'function' && (
+                      <button
+                        type="button"
+                        onClick={openEntryArt}
+                        style={cardActionBtn}
+                      >
+                        <Icon name="image" size={14} /> {thumbUrl ? 'Картинка' : 'Нарисовать'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => openEdit(entry, e.currentTarget)}

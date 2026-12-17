@@ -10,14 +10,17 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import { loadStaticCharacterData, buildKabanSystemInstruction, buildDivinationUserPrompt } from './kaban-prompt.mjs';
+import { VALID_STYLES, VALID_MODES, getDefaultAspectRatio, getReferenceFiles, buildDrawPrompt } from './art-prompt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SITE_DIR = path.resolve(__dirname, '..', 'site');
 const PORT = Number(process.env.PORT || 8080);
 const HOST = '0.0.0.0';
 const MODEL_ID = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
+const IMAGE_MODEL_ID = process.env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-3';
 const MAX_BODY_BYTES = 1_500_000; // ~1.5 МБ (с запасом под 15с аудио в base64)
 const GEMINI_TIMEOUT_MS = 14_000;
+const IMAGE_TIMEOUT_MS = 110_000;
 
 const STATIC_DATA = loadStaticCharacterData();
 const SYSTEM_INSTRUCTION = buildKabanSystemInstruction(STATIC_DATA);
@@ -41,6 +44,7 @@ const MIME_MAP = {
   '.js': 'application/javascript; charset=utf-8',
   '.jsx': 'text/plain; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -51,7 +55,7 @@ const MIME_MAP = {
   '.ico': 'image/x-icon',
 };
 
-const COMPRESSIBLE_EXT = new Set(['.html', '.css', '.js', '.jsx', '.json', '.svg', '.ttf']);
+const COMPRESSIBLE_EXT = new Set(['.html', '.css', '.js', '.jsx', '.json', '.webmanifest', '.svg', '.ttf']);
 const IMMUTABLE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ttf', '.woff2']);
 
 // Простое ограничение частоты запросов в памяти (защита ключа от ботов/спама)
@@ -84,6 +88,41 @@ function checkRateLimit(ip) {
   if (ipHits.size > 500) {
     for (const [k, v] of ipHits.entries()) {
       if (!v.length || now - v[v.length - 1] > RATE_WINDOW_MS) ipHits.delete(k);
+    }
+  }
+  return { allowed: true };
+}
+
+// Отдельный более строгий лимит для генерации картинок
+const imgIpHits = new Map();
+const imgGlobalHits = [];
+const IMG_IP_WINDOW_MS = 10 * 60 * 1000;
+const IMG_IP_LIMIT = 12;
+const IMG_GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;
+const IMG_GLOBAL_LIMIT = 40;
+
+function checkImageRateLimit(ip) {
+  const now = Date.now();
+  while (imgGlobalHits.length && now - imgGlobalHits[0] > IMG_GLOBAL_WINDOW_MS) {
+    imgGlobalHits.shift();
+  }
+  if (imgGlobalHits.length >= IMG_GLOBAL_LIMIT) {
+    return { allowed: false, retryAfterSec: 3600 };
+  }
+
+  const list = imgIpHits.get(ip) || [];
+  const fresh = list.filter((ts) => now - ts <= IMG_IP_WINDOW_MS);
+  if (fresh.length >= IMG_IP_LIMIT) {
+    imgIpHits.set(ip, fresh);
+    return { allowed: false, retryAfterSec: Math.ceil((IMG_IP_WINDOW_MS - (now - fresh[0])) / 1000) };
+  }
+  fresh.push(now);
+  imgIpHits.set(ip, fresh);
+  imgGlobalHits.push(now);
+
+  if (imgIpHits.size > 500) {
+    for (const [k, v] of imgIpHits.entries()) {
+      if (!v.length || now - v[v.length - 1] > IMG_IP_WINDOW_MS) imgIpHits.delete(k);
     }
   }
   return { allowed: true };
@@ -182,6 +221,26 @@ function getGenAiClient() {
     cachedClient = new GoogleGenAI({ apiKey });
   }
   return cachedClient;
+}
+
+let cachedImageClient = null;
+function getImageGenAiClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  if (!cachedImageClient) {
+    cachedImageClient = new GoogleGenAI({ apiKey, httpOptions: { timeout: 120_000 } });
+  }
+  return cachedImageClient;
+}
+
+const refImageCache = new Map();
+function loadRefImageBase64(filename) {
+  if (refImageCache.has(filename)) return refImageCache.get(filename);
+  const fullPath = path.join(SITE_DIR, 'assets', filename);
+  if (!fs.existsSync(fullPath)) return null;
+  const b64 = fs.readFileSync(fullPath).toString('base64');
+  refImageCache.set(filename, b64);
+  return b64;
 }
 
 const RESPONSE_SCHEMA = {
@@ -347,6 +406,159 @@ async function handleAskGrey(req, res) {
   }
 }
 
+const ALLOWED_ASPECT_RATIOS = new Set(['1:1', '4:3', '3:4', '16:9']);
+
+async function handleDraw(req, res) {
+  const imageClient = getImageGenAiClient();
+  if (!imageClient) {
+    return sendJson(res, 503, { ok: false, error: 'Генерация картинок не настроена (нет ключа Gemini).' });
+  }
+
+  const rl = checkImageRateLimit(getClientIp(req));
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec || 60));
+    return sendJson(res, 429, { ok: false, error: 'Слишком много картинок подряд. Дай углю остыть.' });
+  }
+
+  if (!verifyOraclePin(req)) {
+    return sendJson(res, 401, { ok: false, authRequired: true, error: 'Неверный или пустой пин-код.' });
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req, MAX_BODY_BYTES);
+  } catch (err) {
+    return sendJson(res, err.status || 400, { ok: false, error: err.message || 'Ошибка чтения запроса.' });
+  }
+
+  const style = typeof body.style === 'string' && VALID_STYLES.has(body.style) ? body.style : '';
+  const mode = typeof body.mode === 'string' && VALID_MODES.has(body.mode) ? body.mode : '';
+  if (!style || !mode) {
+    return sendJson(res, 400, { ok: false, error: 'Неизвестный режим или стиль рисунка.' });
+  }
+
+  const aspectRatio = (typeof body.aspectRatio === 'string' && ALLOWED_ASPECT_RATIOS.has(body.aspectRatio))
+    ? body.aspectRatio
+    : getDefaultAspectRatio(style);
+
+  let subject = typeof body.subject === 'string' ? body.subject.trim().slice(0, 500) : '';
+  const extra = typeof body.extra === 'string' ? body.extra.trim().slice(0, 500) : '';
+  let transcript = '';
+
+  const hasAudio = typeof body.audioBase64 === 'string' && body.audioBase64.length > 0;
+  if (hasAudio && !subject) {
+    const audioMime = normalizeAudioMime(body.audioMimeType);
+    if (!audioMime) {
+      return sendJson(res, 400, { ok: false, error: 'Неподдерживаемый формат аудио.' });
+    }
+    const textClient = getGenAiClient();
+    const trCtrl = new AbortController();
+    const trTimer = setTimeout(() => trCtrl.abort(), GEMINI_TIMEOUT_MS);
+    try {
+      const trRes = await textClient.interactions.create(
+        {
+          model: MODEL_ID,
+          store: false,
+          input: [
+            { type: 'text', text: 'Коротко и точно расшифруй голосовой запрос на русском языке в одно предложение для иллюстрации сцены. Верни только текст без кавычек.' },
+            { type: 'audio', data: body.audioBase64, mime_type: audioMime },
+          ],
+          generation_config: { thinking_level: 'low', max_output_tokens: 1024 },
+        },
+        { signal: trCtrl.signal }
+      );
+      transcript = (trRes && trRes.output_text) ? String(trRes.output_text).trim().slice(0, 500) : '';
+      subject = transcript;
+    } catch (err) {
+      console.error('[draw] Transcribe error:', err?.status || err?.name || 'Error', err?.message || '');
+      return sendJson(res, 502, { ok: false, error: 'Не удалось разобрать голос — напиши пару слов текстом.' });
+    } finally {
+      clearTimeout(trTimer);
+    }
+  }
+
+  if (!subject) {
+    return sendJson(res, 400, { ok: false, error: 'Опиши сцену или продиктуй пару слов.' });
+  }
+
+  const prompt = buildDrawPrompt({ mode, style, subject, extra });
+  const inputBlocks = [];
+  for (const refFile of getReferenceFiles(style)) {
+    const b64 = loadRefImageBase64(refFile);
+    if (b64) {
+      inputBlocks.push({ type: 'image', data: b64, mime_type: 'image/png' });
+    }
+  }
+  inputBlocks.push({ type: 'text', text: prompt });
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), IMAGE_TIMEOUT_MS);
+
+  try {
+    const interaction = await imageClient.interactions.create(
+      {
+        model: IMAGE_MODEL_ID,
+        store: false,
+        input: inputBlocks,
+        response_format: {
+          type: 'image',
+          aspect_ratio: aspectRatio,
+          image_size: '1K',
+        },
+        generation_config: {
+          thinking_level: 'medium',
+        },
+      },
+      { signal: controller.signal }
+    );
+
+    let imgData = interaction?.output_image?.data || '';
+    let imgMime = interaction?.output_image?.mime_type || 'image/jpeg';
+
+    if (!imgData && Array.isArray(interaction?.steps)) {
+      for (const step of interaction.steps) {
+        if (step && step.type === 'model_output' && Array.isArray(step.content)) {
+          for (const item of step.content) {
+            if (item && item.type === 'image' && item.data) {
+              imgData = item.data;
+              imgMime = item.mime_type || 'image/jpeg';
+            }
+          }
+        }
+      }
+    }
+
+    if (!imgData) {
+      console.error('[draw] Empty image response:', JSON.stringify({
+        status: interaction?.status,
+        usage: interaction?.usage,
+        stepTypes: Array.isArray(interaction?.steps) ? interaction.steps.map((s) => s?.type) : null,
+        outputText: interaction?.output_text ? String(interaction.output_text).slice(0, 200) : null,
+      }));
+      return sendJson(res, 502, { ok: false, error: 'Модель не вернула картинку. Попробуй перефразировать.' });
+    }
+
+    return sendJson(res, 200, {
+      ok: true,
+      imageBase64: imgData,
+      mimeType: imgMime,
+      transcript: transcript || subject,
+      model: IMAGE_MODEL_ID,
+    });
+  } catch (err) {
+    const isAbort = err && (err.name === 'AbortError' || String(err.message || '').includes('abort'));
+    console.error('[draw] Gemini image error:', err?.status || err?.name || 'Error', err?.message || '');
+    return sendJson(res, isAbort ? 504 : 502, {
+      ok: false,
+      error: isAbort
+        ? 'Рисунок делался слишком долго. Попробуй ещё раз.'
+        : 'Не удалось нарисовать картинку. Попробуй ещё раз.',
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 function serveStatic(req, res, pathname) {
   let rel = pathname === '/' ? '/index.html' : pathname;
   try {
@@ -373,9 +585,12 @@ function serveStatic(req, res, pathname) {
 
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_MAP[ext] || 'application/octet-stream';
-    const cacheControl = IMMUTABLE_EXT.has(ext)
-      ? 'public, max-age=604800'
-      : 'no-cache';
+    const isSw = path.basename(filePath) === 'sw.js';
+    const cacheControl = isSw
+      ? 'no-cache, no-store, must-revalidate'
+      : IMMUTABLE_EXT.has(ext)
+        ? 'public, max-age=604800'
+        : 'no-cache';
 
     const acceptEncoding = String(req.headers['accept-encoding'] || '');
     const useGzip = COMPRESSIBLE_EXT.has(ext) && stat.size >= 1024 && acceptEncoding.includes('gzip');
@@ -422,13 +637,19 @@ export function createAppServer() {
     if (pathname === '/api/capabilities' && req.method === 'GET') {
       return sendJson(res, 200, {
         voiceOracle: Boolean(process.env.GEMINI_API_KEY),
+        imageGen: Boolean(process.env.GEMINI_API_KEY),
         pinRequired: Boolean((process.env.ORACLE_PIN || '').trim()),
         model: MODEL_ID,
+        imageModel: IMAGE_MODEL_ID,
       });
     }
 
     if (pathname === '/api/ask-grey' && req.method === 'POST') {
       return handleAskGrey(req, res);
+    }
+
+    if (pathname === '/api/draw' && req.method === 'POST') {
+      return handleDraw(req, res);
     }
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {

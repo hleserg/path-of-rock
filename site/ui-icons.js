@@ -42,4 +42,7 @@ window.UI_ICONS = {
   'alert': '<path d="M12 4L20.5 19H3.5L12 4Z"/><path d="M12 10V13.8"/><circle cx="12" cy="16.5" r="0.9" fill="currentColor" stroke="none"/>',
   'mic': '<rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M6 11.5C6 14.8 8.7 17.5 12 17.5C15.3 17.5 18 14.8 18 11.5"/><path d="M12 17.5V20.5"/><path d="M8.5 20.5H15.5"/>',
   'stop': '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>',
+  'image': '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.5" cy="9.5" r="1.4" fill="currentColor" stroke="none"/><path d="M20 15.5L15.2 10.7L9.5 16.4L7.2 14.1L4 17.3"/>',
+  'share': '<circle cx="17.5" cy="6" r="2.5"/><circle cx="6.5" cy="12" r="2.5"/><circle cx="17.5" cy="18" r="2.5"/><path d="M8.8 10.8L15.2 7.2"/><path d="M8.8 13.2L15.2 16.8"/>',
+  'fish': '<path d="M3.5 12C6.5 7.5 12.5 6.5 17 12C12.5 17.5 6.5 16.5 3.5 12Z"/><path d="M16.5 12L20.5 8.2V15.8L16.5 12Z"/><circle cx="8.2" cy="11.2" r="1" fill="currentColor" stroke="none"/>',
 };

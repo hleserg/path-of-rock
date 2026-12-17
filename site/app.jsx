@@ -37,14 +37,60 @@ const App = () => {
   const omenControllerRef = React.useRef({ inFlight: false, runId: 0, settledRunId: 0 });
   const [voiceOracleEnabled, setVoiceOracleEnabled] = React.useState(false);
   const [oraclePinRequired, setOraclePinRequired] = React.useState(false);
+  const [imageGenEnabled, setImageGenEnabled] = React.useState(false);
+
+  // Установка PWA (стандартный beforeinstallprompt + подсказка для iOS Safari)
+  const [installPrompt, setInstallPrompt] = React.useState(null);
+  const [isStandalone, setIsStandalone] = React.useState(() =>
+    (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) ||
+    Boolean(window.navigator && window.navigator.standalone)
+  );
+  const isIos = React.useMemo(() => {
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    return /iPad|iPhone|iPod/i.test(ua) && !window.MSStream;
+  }, []);
+
+  React.useEffect(() => {
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setIsStandalone(true);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const clearInstallPrompt = React.useCallback(() => {
+    setInstallPrompt(null);
+  }, []);
+
+  // Модальная студия иллюстраций (Nano Banana 3)
+  const [artRequest, setArtRequest] = React.useState(null);
+  const [artVersion, setArtVersion] = React.useState(0);
+  const openArtStudio = React.useCallback((req) => {
+    if (!req) return;
+    setArtRequest({ ...req, _id: Date.now() + Math.random() });
+  }, []);
+  const bumpArtVersion = React.useCallback(() => {
+    setArtVersion((v) => v + 1);
+  }, []);
 
   React.useEffect(() => {
     let alive = true;
     fetch('api/capabilities')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (alive && data && data.voiceOracle) {
-          setVoiceOracleEnabled(true);
+        if (!alive || !data) return;
+        if (data.voiceOracle) setVoiceOracleEnabled(true);
+        if (data.imageGen) setImageGenEnabled(true);
+        if (data.voiceOracle || data.imageGen) {
           setOraclePinRequired(Boolean(data.pinRequired));
         }
       })
@@ -72,6 +118,29 @@ const App = () => {
   const closeRoll = React.useCallback(() => {
     setRequest(null);
   }, []);
+
+  const handleDrawAttack = React.useCallback((atk, result, dmgResult) => {
+    if (!atk || !result) return;
+    const outcomeText = result.outcome === 'crit'
+      ? 'критическое попадание'
+      : result.outcome === 'ok'
+        ? 'попадание'
+        : result.outcome === 'critfail'
+          ? 'критический промах'
+          : 'промах';
+    const dmgText = dmgResult ? `, урон ${dmgResult.sum}` : '';
+    const subject = `Кабан в бою: ${atk.name.toLowerCase()} — ${outcomeText}${dmgText}.`;
+    openArtStudio({
+      mode: 'scene',
+      style: 'grim',
+      allowStyleChoice: true,
+      editableSubject: true,
+      title: 'Зарисовать удар',
+      subject,
+      extra: atk.after || '',
+      artKey: 'scene:atk-' + Date.now(),
+    });
+  }, [openArtStudio]);
 
   const greyAway = Boolean(state.thrown || (state.conds && state.conds.lost));
   const returnGrey = () => patch((s) => ({ thrown: false, conds: { ...s.conds, lost: false } }));
@@ -214,6 +283,8 @@ const App = () => {
         omenControllerRef={omenControllerRef}
         voiceOracleEnabled={voiceOracleEnabled}
         oraclePinRequired={oraclePinRequired}
+        imageGenEnabled={imageGenEnabled}
+        openArtStudio={openArtStudio}
       />
     ),
     fight: (
@@ -249,6 +320,13 @@ const App = () => {
         onExportPdf={handleExportPdf}
         pdfBusy={pdfBusy}
         pdfStatus={pdfStatus}
+        imageGenEnabled={imageGenEnabled}
+        openArtStudio={openArtStudio}
+        artVersion={artVersion}
+        installPrompt={installPrompt}
+        isStandalone={isStandalone}
+        isIos={isIos}
+        onClearInstallPrompt={clearInstallPrompt}
       />
     ),
     path: (
@@ -261,12 +339,18 @@ const App = () => {
         highlightDomId={highlightDomId}
         forceExpandCompleted={expandCompletedSignal}
         onScrollToDomId={(id) => scrollToDomIdNow(id, true)}
+        imageGenEnabled={imageGenEnabled}
+        openArtStudio={openArtStudio}
+        artVersion={artVersion}
       />
     ),
     word: (
       <window.WordPage
         chronicle={chronicle}
         onOpenPromises={openPromisesOnPath}
+        imageGenEnabled={imageGenEnabled}
+        openArtStudio={openArtStudio}
+        artVersion={artVersion}
       />
     ),
   }[tab];
@@ -365,7 +449,22 @@ const App = () => {
           })}
         </nav>
 
-        <window.DiceRoller request={request} onClose={closeRoll} />
+        <window.DiceRoller
+          request={request}
+          onClose={closeRoll}
+          imageGenEnabled={imageGenEnabled}
+          onDrawAttack={handleDrawAttack}
+        />
+
+        {window.ArtStudioModal && (
+          <window.ArtStudioModal
+            open={Boolean(artRequest)}
+            request={artRequest}
+            onClose={() => setArtRequest(null)}
+            onSaved={bumpArtVersion}
+            pinRequired={oraclePinRequired}
+          />
+        )}
       </div>
     </div>
   );

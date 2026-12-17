@@ -33,7 +33,7 @@ const VERDICT = {
   critfail: { label: 'Крит. провал', hitLabel: 'Крит. промах!',    bg: 'var(--danger-bg)', fg: 'var(--danger-hi)', border: 'var(--danger-ring)', pips: '#6b271c', sub: 'Судьба отвернулась' },
 };
 
-const DiceRoller = ({ request, onClose }) => {
+const DiceRoller = ({ request, onClose, imageGenEnabled = false, onDrawAttack }) => {
   const [faces, setFaces] = React.useState([1, 1, 1]);
   const [phase, setPhase] = React.useState('idle');
   const [result, setResult] = React.useState(null);
@@ -223,7 +223,23 @@ const DiceRoller = ({ request, onClose }) => {
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
+        {atk && result && imageGenEnabled && typeof onDrawAttack === 'function' && (
+          <div style={{ marginTop: 12 }}>
+            <Btn
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                onClose();
+                onDrawAttack(atk, result, dmgResult);
+              }}
+              style={{ width: '100%' }}
+            >
+              <Icon name="image" size={15} /> Зарисовать удар
+            </Btn>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
           <Btn variant="sec" onClick={() => doRoll(request)} disabled={phase === 'rolling'} style={{ flex: 1 }}>Ещё раз</Btn>
           <Btn btnRef={closeBtnRef} variant="prim" onClick={onClose} style={{ flex: 1 }}>Закрыть</Btn>
         </div>

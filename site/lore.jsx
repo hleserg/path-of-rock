@@ -10,6 +10,9 @@ const PathPage = ({
   highlightDomId,
   forceExpandCompleted,
   onScrollToDomId,
+  imageGenEnabled = false,
+  openArtStudio,
+  artVersion = 0,
 }) => {
   const [openLore, setOpenLore] = React.useState(null);
   const [draftFromEntry, setDraftFromEntry] = React.useState(null);
@@ -116,6 +119,9 @@ const PathPage = ({
         highlightDomId={highlightDomId}
         onCreatePromiseFromEntry={handleCreatePromiseFromEntry}
         onScrollToDomId={onScrollToDomId}
+        imageGenEnabled={imageGenEnabled}
+        openArtStudio={openArtStudio}
+        artVersion={artVersion}
       />
 
       <window.PromisesSection
@@ -133,7 +139,13 @@ const PathPage = ({
   );
 };
 
-const WordPage = ({ chronicle, onOpenPromises }) => {
+const WordPage = ({
+  chronicle,
+  onOpenPromises,
+  imageGenEnabled = false,
+  openArtStudio,
+  artVersion = 0,
+}) => {
   const S = window.SERMON;
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const make = () => {
@@ -152,6 +164,38 @@ const WordPage = ({ chronicle, onOpenPromises }) => {
     do { line = pick(pool); } while (pool.length > 1 && line === talk);
     setTalk(line);
   };
+
+  const [recentScenes, setRecentScenes] = React.useState([]);
+  React.useEffect(() => {
+    if (!imageGenEnabled || !window.ArtStore || typeof window.ArtStore.listArtByPrefix !== 'function') {
+      setRecentScenes([]);
+      return;
+    }
+    let alive = true;
+    const urls = [];
+    window.ArtStore.listArtByPrefix('scene:', 4).then((records) => {
+      if (!alive) return;
+      const items = (records || [])
+        .filter((rec) => rec && rec.key && rec.blob)
+        .map((rec) => {
+          const url = URL.createObjectURL(rec.blob);
+          urls.push(url);
+          return {
+            key: rec.key,
+            url,
+            style: (rec.meta && rec.meta.style) || 'grim',
+            subject: (rec.meta && rec.meta.subject) || '',
+          };
+        });
+      setRecentScenes(items);
+    }).catch(() => {
+      if (alive) setRecentScenes([]);
+    });
+    return () => {
+      alive = false;
+      urls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
+    };
+  }, [imageGenEnabled, artVersion]);
 
   return (
     <React.Fragment>
@@ -181,6 +225,53 @@ const WordPage = ({ chronicle, onOpenPromises }) => {
           Толкнуть речь
         </Btn>
       </Section>
+
+      {imageGenEnabled && typeof openArtStudio === 'function' && (
+        <Section
+          title="Зарисовать момент"
+          subtitle="Быстрый кадр в чат партии — текстом или голосом."
+        >
+          <Btn
+            variant="sec"
+            onClick={() => openArtStudio({
+              mode: 'scene',
+              style: 'grim',
+              allowStyleChoice: true,
+              editableSubject: true,
+              allowVoice: true,
+              title: 'Зарисовать момент',
+              artKey: 'scene:' + Date.now(),
+            })}
+            style={{ width: '100%' }}
+          >
+            <Icon name="image" size={17} /> Нарисовать сцену
+          </Btn>
+          {recentScenes.length > 0 && (
+            <div className="art-strip">
+              {recentScenes.map((sc) => (
+                <button
+                  key={sc.key}
+                  type="button"
+                  className="art-thumb-btn"
+                  onClick={() => openArtStudio({
+                    mode: 'scene',
+                    style: sc.style,
+                    allowStyleChoice: true,
+                    editableSubject: true,
+                    allowVoice: true,
+                    title: 'Зарисовать момент',
+                    subject: sc.subject,
+                    artKey: sc.key,
+                  })}
+                  aria-label={sc.subject ? 'Открыть кадр: ' + sc.subject : 'Открыть сохранённый кадр'}
+                >
+                  <img src={sc.url} alt="" className="art-thumb-img" />
+                </button>
+              ))}
+            </div>
+          )}
+        </Section>
+      )}
 
       <Section
         title="Поболтать с Серым"

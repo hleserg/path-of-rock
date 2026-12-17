@@ -22,9 +22,16 @@ const MAX_REC_SECONDS = 15;
 const ORACLE_PIN_STORAGE_KEY = 'kaban_oracle_pin';
 
 function readStoredOraclePin() {
+  if (typeof window !== 'undefined' && window.ArtStore && typeof window.ArtStore.readOraclePin === 'function') {
+    return window.ArtStore.readOraclePin();
+  }
   try { return (localStorage.getItem(ORACLE_PIN_STORAGE_KEY) || '').trim(); } catch (e) { return ''; }
 }
 function saveStoredOraclePin(pin) {
+  if (typeof window !== 'undefined' && window.ArtStore && typeof window.ArtStore.saveOraclePin === 'function') {
+    window.ArtStore.saveOraclePin(pin);
+    return;
+  }
   try {
     if (pin) localStorage.setItem(ORACLE_PIN_STORAGE_KEY, pin);
     else localStorage.removeItem(ORACLE_PIN_STORAGE_KEY);
@@ -112,6 +119,8 @@ const GreyPage = ({
   omenControllerRef,
   voiceOracleEnabled = false,
   oraclePinRequired = false,
+  imageGenEnabled = false,
+  openArtStudio,
 }) => {
   const omens = window.STONE_OMENS;
   const [target, setTarget] = React.useState('');
@@ -472,7 +481,7 @@ const GreyPage = ({
     if (useAi) {
       const liveState = buildLiveContextForOracle(state);
       const headers = { 'Content-Type': 'application/json' };
-      const activePin = (oraclePayload && oraclePayload.pinOverride) || oraclePin;
+      const activePin = (oraclePayload && oraclePayload.pinOverride) || readStoredOraclePin() || oraclePin;
       if (activePin) headers['X-Oracle-Pin'] = activePin;
 
       fetch('api/ask-grey', {
@@ -574,7 +583,9 @@ const GreyPage = ({
     if (away || omenControllerRef.current.inFlight || recording) return;
     setRecError('');
 
-    if (!skipPinCheck && oraclePinRequired && !oraclePin) {
+    const storedPin = readStoredOraclePin();
+    if (storedPin && storedPin !== oraclePin) setOraclePin(storedPin);
+    if (!skipPinCheck && oraclePinRequired && !storedPin) {
       setPendingActionAfterPin('voice');
       setPinPromptOpen(true);
       return;
@@ -668,7 +679,9 @@ const GreyPage = ({
     if (e) e.preventDefault();
     const q = textQuestion.trim();
     if (!q || away || omenControllerRef.current.inFlight) return;
-    if (oraclePinRequired && !oraclePin) {
+    const storedPin = readStoredOraclePin();
+    if (storedPin && storedPin !== oraclePin) setOraclePin(storedPin);
+    if (oraclePinRequired && !storedPin) {
       setPendingActionAfterPin('text');
       setPinPromptOpen(true);
       return;
@@ -908,6 +921,25 @@ const GreyPage = ({
               {omenSession.aiNotice && (
                 <div style={{ marginTop: 6, fontSize: 12.5, color: 'var(--fg-faint)' }}>
                   {omenSession.aiNotice}
+                </div>
+              )}
+              {!omenSession.aiPending && imageGenEnabled && typeof openArtStudio === 'function' && (
+                <div style={{ marginTop: 10 }}>
+                  <Btn
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => openArtStudio({
+                      mode: 'vision',
+                      style: 'vision',
+                      allowStyleChoice: false,
+                      title: 'Видение в трещинах Серого',
+                      subject: omenSession.question ? (omenSession.question + ' — ' + omenSession.line) : omenSession.line,
+                      extra: 'Камень ' + currentOmen.land,
+                      artKey: 'vision:' + omenSession.runId,
+                    })}
+                  >
+                    <Icon name="image" size={15} /> Что привиделось Кабану
+                  </Btn>
                 </div>
               )}
             </div>
