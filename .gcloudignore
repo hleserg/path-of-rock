@@ -1,0 +1,16 @@
+.git/
+.github/
+.gitignore
+.gitattributes
+deploy/
+docs/
+downloads/
+snapshots/
+tests/
+licenses/
+server/node_modules/
+README.md
+AGENTS.md
+THIRD_PARTY_NOTICES.md
+serve.py
+start.bat

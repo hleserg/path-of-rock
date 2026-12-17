@@ -1,0 +1,451 @@
+/* server/index.mjs — лёгкий HTTP-сервер для Cloud Run:
+   раздаёт статику из ../site/ и обслуживает POST /api/ask-grey через Gemini Interactions API.
+   Ключ GEMINI_API_KEY хранится только на сервере (process.env). */
+
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { GoogleGenAI } from '@google/genai';
+import { loadStaticCharacterData, buildKabanSystemInstruction, buildDivinationUserPrompt } from './kaban-prompt.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SITE_DIR = path.resolve(__dirname, '..', 'site');
+const PORT = Number(process.env.PORT || 8080);
+const HOST = '0.0.0.0';
+const MODEL_ID = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
+const MAX_BODY_BYTES = 1_500_000; // ~1.5 МБ (с запасом под 15с аудио в base64)
+const GEMINI_TIMEOUT_MS = 14_000;
+
+const STATIC_DATA = loadStaticCharacterData();
+const SYSTEM_INSTRUCTION = buildKabanSystemInstruction(STATIC_DATA);
+const OMENS_BY_ID = new Map(STATIC_DATA.STONE_OMENS.map((o) => [o.id, o]));
+
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/webm',
+  'audio/ogg',
+  'audio/m4a',
+  'audio/wav',
+  'audio/mp3',
+  'audio/aac',
+  'audio/mpeg',
+  'audio/opus',
+  'audio/flac',
+]);
+
+const MIME_MAP = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.jsx': 'text/plain; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ttf': 'font/ttf',
+  '.woff2': 'font/woff2',
+  '.ico': 'image/x-icon',
+};
+
+const COMPRESSIBLE_EXT = new Set(['.html', '.css', '.js', '.jsx', '.json', '.svg', '.ttf']);
+const IMMUTABLE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ttf', '.woff2']);
+
+// Простое ограничение частоты запросов в памяти (защита ключа от ботов/спама)
+const ipHits = new Map();
+const globalHits = [];
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+const IP_LIMIT = 30;
+const GLOBAL_LIMIT = 120;
+
+function checkRateLimit(ip) {
+  const now = Date.now();
+  while (globalHits.length && now - globalHits[0] > RATE_WINDOW_MS) {
+    globalHits.shift();
+  }
+  if (globalHits.length >= GLOBAL_LIMIT) {
+    return { allowed: false, retryAfterSec: 60 };
+  }
+
+  const list = ipHits.get(ip) || [];
+  const fresh = list.filter((ts) => now - ts <= RATE_WINDOW_MS);
+  if (fresh.length >= IP_LIMIT) {
+    ipHits.set(ip, fresh);
+    return { allowed: false, retryAfterSec: Math.ceil((RATE_WINDOW_MS - (now - fresh[0])) / 1000) };
+  }
+  fresh.push(now);
+  ipHits.set(ip, fresh);
+  globalHits.push(now);
+
+  // Периодическая уборка старых IP
+  if (ipHits.size > 500) {
+    for (const [k, v] of ipHits.entries()) {
+      if (!v.length || now - v[v.length - 1] > RATE_WINDOW_MS) ipHits.delete(k);
+    }
+  }
+  return { allowed: true };
+}
+
+export function normalizeAudioMime(rawMime) {
+  if (typeof rawMime !== 'string') return null;
+  const base = rawMime.split(';')[0].trim().toLowerCase();
+  if (base === 'audio/mp4' || base === 'video/mp4' || base === 'audio/x-m4a') return 'audio/m4a';
+  if (base === 'video/webm') return 'audio/webm';
+  if (base === 'audio/x-wav') return 'audio/wav';
+  return ALLOWED_AUDIO_MIMES.has(base) ? base : null;
+}
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function readJsonBody(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let aborted = false;
+
+    req.on('data', (chunk) => {
+      if (aborted) return;
+      size += chunk.length;
+      if (size > maxBytes) {
+        aborted = true;
+        reject(Object.assign(new Error('Слишком большой запрос (аудио должно быть короче 15 сек).'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (aborted) return;
+      try {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve(text ? JSON.parse(text) : {});
+      } catch {
+        reject(Object.assign(new Error('Некорректный JSON в запросе.'), { status: 400 }));
+      }
+    });
+    req.on('error', (err) => {
+      if (!aborted) reject(err);
+    });
+  });
+}
+
+function sanitizeLiveState(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const str = (v, max = 140) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  return {
+    hp: typeof raw.hp === 'number' && Number.isFinite(raw.hp) ? raw.hp : undefined,
+    hpMax: typeof raw.hpMax === 'number' && Number.isFinite(raw.hpMax) ? raw.hpMax : undefined,
+    fp: typeof raw.fp === 'number' && Number.isFinite(raw.fp) ? raw.fp : undefined,
+    fpMax: typeof raw.fpMax === 'number' && Number.isFinite(raw.fpMax) ? raw.fpMax : undefined,
+    offerings: typeof raw.offerings === 'number' && Number.isFinite(raw.offerings) ? raw.offerings : undefined,
+    activeConds: Array.isArray(raw.activeConds)
+      ? raw.activeConds.filter((c) => typeof c === 'string').slice(0, 6).map((c) => c.slice(0, 40))
+      : [],
+    invNames: Array.isArray(raw.invNames)
+      ? raw.invNames.filter((n) => typeof n === 'string').slice(0, 16).map((n) => n.slice(0, 60))
+      : [],
+    activePromise: raw.activePromise && typeof raw.activePromise === 'object' && str(raw.activePromise.text)
+      ? { text: str(raw.activePromise.text, 180), to: str(raw.activePromise.to, 60) }
+      : null,
+    recentEntries: Array.isArray(raw.recentEntries)
+      ? raw.recentEntries
+          .filter((e) => e && typeof e === 'object' && str(e.fact))
+          .slice(0, 3)
+          .map((e) => ({ fact: str(e.fact, 180), takeaway: str(e.takeaway, 120) }))
+      : [],
+  };
+}
+
+let cachedClient = null;
+function getGenAiClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  if (!cachedClient) {
+    cachedClient = new GoogleGenAI({ apiKey });
+  }
+  return cachedClient;
+}
+
+const RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    transcript: {
+      type: 'string',
+      description: 'Краткая расшифровка вопроса игрока на русском языке (или пустая строка, если в аудио тишина).',
+    },
+    interpretation: {
+      type: 'string',
+      description: 'Живое толкование Кабана от первого лица в 2-3 коротких предложения для чтения вслух за столом.',
+    },
+  },
+  required: ['transcript', 'interpretation'],
+};
+
+function verifyOraclePin(req) {
+  const expected = (process.env.ORACLE_PIN || '').trim();
+  if (!expected) return true;
+  const provided = String(req.headers['x-oracle-pin'] || '').trim();
+  if (!provided) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function handleAskGrey(req, res) {
+  const client = getGenAiClient();
+  if (!client) {
+    return sendJson(res, 503, { ok: false, error: 'Сервер гадания не настроен (нет ключа Gemini).' });
+  }
+
+  const rl = checkRateLimit(getClientIp(req));
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec || 60));
+    return sendJson(res, 429, { ok: false, error: 'Слишком много вопросов подряд. Дай Серому минутку помолчать.' });
+  }
+
+  if (!verifyOraclePin(req)) {
+    return sendJson(res, 401, { ok: false, authRequired: true, error: 'Неверный или пустой пин-код.' });
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req, MAX_BODY_BYTES);
+  } catch (err) {
+    return sendJson(res, err.status || 400, { ok: false, error: err.message || 'Ошибка чтения запроса.' });
+  }
+
+  const omenId = typeof body.omenId === 'string' ? body.omenId : '';
+  const omen = OMENS_BY_ID.get(omenId);
+  if (!omen) {
+    return sendJson(res, 400, { ok: false, error: 'Неизвестный исход падения камня.' });
+  }
+
+  const questionText = typeof body.questionText === 'string' ? body.questionText.trim().slice(0, 400) : '';
+  const hasAudio = typeof body.audioBase64 === 'string' && body.audioBase64.length > 0;
+  let audioMime = null;
+
+  if (hasAudio) {
+    audioMime = normalizeAudioMime(body.audioMimeType);
+    if (!audioMime) {
+      return sendJson(res, 400, { ok: false, error: 'Неподдерживаемый формат аудио.' });
+    }
+  }
+
+  if (!hasAudio && !questionText) {
+    return sendJson(res, 400, { ok: false, error: 'Нужен либо голосовой вопрос, либо текст вопроса.' });
+  }
+
+  const liveState = sanitizeLiveState(body.liveState);
+  const promptText = buildDivinationUserPrompt({ omen, liveState, questionText, hasAudio });
+
+  const inputBlocks = [{ type: 'text', text: promptText }];
+  if (hasAudio) {
+    inputBlocks.push({
+      type: 'audio',
+      data: body.audioBase64,
+      mime_type: audioMime,
+    });
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+
+  try {
+    const interaction = await client.interactions.create(
+      {
+        model: MODEL_ID,
+        store: false,
+        system_instruction: SYSTEM_INSTRUCTION,
+        input: inputBlocks,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: RESPONSE_SCHEMA,
+        },
+        generation_config: {
+          thinking_level: 'low',
+          max_output_tokens: 1024,
+        },
+      },
+      { signal: controller.signal }
+    );
+
+    let rawOut = (interaction && interaction.output_text) ? String(interaction.output_text).trim() : '';
+    if (!rawOut && interaction && Array.isArray(interaction.steps)) {
+      const texts = [];
+      for (const step of interaction.steps) {
+        if (step && step.type === 'model_output' && Array.isArray(step.content)) {
+          for (const item of step.content) {
+            if (item && item.type === 'text' && item.text) texts.push(item.text);
+          }
+        }
+      }
+      rawOut = texts.join('').trim();
+    }
+    if (!rawOut) {
+      console.error('[ask-grey] Empty model response:', JSON.stringify({
+        status: interaction?.status,
+        usage: interaction?.usage,
+        stepTypes: Array.isArray(interaction?.steps) ? interaction.steps.map((s) => s?.type) : null,
+      }));
+      throw new Error('Пустой ответ модели.');
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(rawOut);
+    } catch {
+      // На случай, если модель обернула JSON в блок кода
+      const match = rawOut.match(/\{[\s\S]*\}/);
+      if (match) parsed = JSON.parse(match[0]);
+      else parsed = { transcript: questionText, interpretation: rawOut };
+    }
+
+    const interpretation = typeof parsed.interpretation === 'string' ? parsed.interpretation.trim() : '';
+    const transcript = typeof parsed.transcript === 'string' ? parsed.transcript.trim() : questionText;
+
+    if (!interpretation) {
+      throw new Error('Модель не вернула текст толкования.');
+    }
+
+    return sendJson(res, 200, {
+      ok: true,
+      transcript: transcript || questionText,
+      interpretation,
+      model: MODEL_ID,
+    });
+  } catch (err) {
+    const isAbort = err && (err.name === 'AbortError' || String(err.message || '').includes('abort'));
+    console.error('[ask-grey] Gemini error:', err?.status || err?.name || 'Error', err?.message || '');
+    return sendJson(res, isAbort ? 504 : 502, {
+      ok: false,
+      error: isAbort
+        ? 'Серый слишком долго молчал — сработал обычный ответ.'
+        : 'Не удалось связаться с Gemini — сработал обычный ответ.',
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function serveStatic(req, res, pathname) {
+  let rel = pathname === '/' ? '/index.html' : pathname;
+  try {
+    rel = decodeURIComponent(rel);
+  } catch {
+    res.writeHead(400);
+    res.end('Bad Request');
+    return;
+  }
+
+  const filePath = path.resolve(SITE_DIR, '.' + rel);
+  if (!filePath.startsWith(SITE_DIR + path.sep) && filePath !== SITE_DIR) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  fs.stat(filePath, (err, stat) => {
+    if (err || !stat.isFile()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = MIME_MAP[ext] || 'application/octet-stream';
+    const cacheControl = IMMUTABLE_EXT.has(ext)
+      ? 'public, max-age=604800'
+      : 'no-cache';
+
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    const useGzip = COMPRESSIBLE_EXT.has(ext) && stat.size >= 1024 && acceptEncoding.includes('gzip');
+
+    const headers = {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl,
+      'Vary': 'Accept-Encoding',
+    };
+    if (useGzip) {
+      headers['Content-Encoding'] = 'gzip';
+    } else {
+      headers['Content-Length'] = stat.size;
+    }
+
+    res.writeHead(200, headers);
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', () => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+    if (useGzip) {
+      stream.pipe(zlib.createGzip()).pipe(res);
+    } else {
+      stream.pipe(res);
+    }
+  });
+}
+
+export function createAppServer() {
+  return http.createServer(async (req, res) => {
+    const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const pathname = urlObj.pathname;
+
+    if (pathname === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+      return sendJson(res, 200, { ok: true, voiceOracle: Boolean(process.env.GEMINI_API_KEY) });
+    }
+
+    if (pathname === '/api/capabilities' && req.method === 'GET') {
+      return sendJson(res, 200, {
+        voiceOracle: Boolean(process.env.GEMINI_API_KEY),
+        pinRequired: Boolean((process.env.ORACLE_PIN || '').trim()),
+        model: MODEL_ID,
+      });
+    }
+
+    if (pathname === '/api/ask-grey' && req.method === 'POST') {
+      return handleAskGrey(req, res);
+    }
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405);
+      res.end('Method Not Allowed');
+      return;
+    }
+
+    serveStatic(req, res, pathname);
+  });
+}
+
+// Запуск при прямом вызове `node server/index.mjs`
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const server = createAppServer();
+  server.listen(PORT, HOST, () => {
+    console.log(`Path of Rock server listening on http://${HOST}:${PORT} (voiceOracle=${Boolean(process.env.GEMINI_API_KEY)}, model=${MODEL_ID})`);
+  });
+}

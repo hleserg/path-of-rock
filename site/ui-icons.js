@@ -40,4 +40,6 @@ window.UI_ICONS = {
   'bookmark': '<path d="M6.5 4.5H17.5V20L12 16.2L6.5 20V4.5Z"/>',
   'undo': '<path d="M8 7L4 11L8 15"/><path d="M4.5 11H14C17 11 19 13 19 15.5C19 17.8 17.2 19.5 14.5 19.5H11"/>',
   'alert': '<path d="M12 4L20.5 19H3.5L12 4Z"/><path d="M12 10V13.8"/><circle cx="12" cy="16.5" r="0.9" fill="currentColor" stroke="none"/>',
+  'mic': '<rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M6 11.5C6 14.8 8.7 17.5 12 17.5C15.3 17.5 18 14.8 18 11.5"/><path d="M12 17.5V20.5"/><path d="M8.5 20.5H15.5"/>',
+  'stop': '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>',
 };

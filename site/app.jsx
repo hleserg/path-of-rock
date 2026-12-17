@@ -28,10 +28,29 @@ const App = () => {
     status: 'idle',
     omen: null,
     line: '',
+    question: '',
+    aiPending: false,
+    aiNotice: '',
     runId: 0,
     announcement: '',
   });
   const omenControllerRef = React.useRef({ inFlight: false, runId: 0, settledRunId: 0 });
+  const [voiceOracleEnabled, setVoiceOracleEnabled] = React.useState(false);
+  const [oraclePinRequired, setOraclePinRequired] = React.useState(false);
+
+  React.useEffect(() => {
+    let alive = true;
+    fetch('api/capabilities')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (alive && data && data.voiceOracle) {
+          setVoiceOracleEnabled(true);
+          setOraclePinRequired(Boolean(data.pinRequired));
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   // Контроллер экспорта PDF с синхронной защитой от двойного нажатия
   const [pdfBusy, setPdfBusy] = React.useState(false);
@@ -193,6 +212,8 @@ const App = () => {
         omenSession={omenSession}
         setOmenSession={setOmenSession}
         omenControllerRef={omenControllerRef}
+        voiceOracleEnabled={voiceOracleEnabled}
+        oraclePinRequired={oraclePinRequired}
       />
     ),
     fight: (

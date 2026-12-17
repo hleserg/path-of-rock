@@ -1,0 +1,12 @@
+{
+  "name": "path-of-rock-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0"
+  }
+}

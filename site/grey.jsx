@@ -1,5 +1,6 @@
 /* grey.jsx — вкладка «Серый»: гадание на камне («Тяжесть тишины»),
    согласованные ракурсы Серого, однопоточная машина состояний анимации,
+   голосовой/текстовый вопрос через Gemini (когда доступен сервер),
    быстрые проверки Воли/Бесстрашия и бросок 3d6. */
 
 const STONE_IMAGES = {
@@ -17,13 +18,101 @@ const OMEN_TONE = {
   fail: { color: 'var(--danger-hi)', dot: '#CE7B6B' },
 };
 
+const MAX_REC_SECONDS = 15;
+const ORACLE_PIN_STORAGE_KEY = 'kaban_oracle_pin';
+
+function readStoredOraclePin() {
+  try { return (localStorage.getItem(ORACLE_PIN_STORAGE_KEY) || '').trim(); } catch (e) { return ''; }
+}
+function saveStoredOraclePin(pin) {
+  try {
+    if (pin) localStorage.setItem(ORACLE_PIN_STORAGE_KEY, pin);
+    else localStorage.removeItem(ORACLE_PIN_STORAGE_KEY);
+  } catch (e) {}
+}
+
 function prefersReducedMotionNow() {
   return typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControllerRef }) => {
+function pickRecorderMimeType() {
+  if (typeof window === 'undefined' || typeof window.MediaRecorder === 'undefined') return '';
+  if (typeof window.MediaRecorder.isTypeSupported !== 'function') return '';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+    'audio/ogg',
+  ];
+  for (const t of candidates) {
+    if (window.MediaRecorder.isTypeSupported(t)) return t;
+  }
+  return '';
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const comma = res.indexOf(',');
+      resolve(comma >= 0 ? res.slice(comma + 1) : res);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Не удалось прочитать запись.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function buildLiveContextForOracle(state) {
+  const char = window.CHAR;
+  const condLabels = { reel: 'Шатается', stun: 'Оглушён', prone: 'Лежит', lost: 'Серый потерян' };
+  const activeConds = [];
+  if (state && state.conds) {
+    Object.keys(condLabels).forEach((k) => {
+      if (state.conds[k]) activeConds.push(condLabels[k]);
+    });
+  }
+  if (state && state.thrown) activeConds.push('Серый брошен во врага');
+
+  const ch = (state && state.chronicle) || { entries: [], promises: [] };
+  const openPromises = (ch.promises || [])
+    .filter((p) => p.status === 'open')
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const activePromise = openPromises[0]
+    ? { text: openPromises[0].text, to: openPromises[0].to || '' }
+    : null;
+
+  const recentEntries = [...(ch.entries || [])]
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, 3)
+    .map((e) => ({ fact: e.fact, takeaway: e.takeaway || '' }));
+
+  return {
+    hp: state ? state.hp : char.hp,
+    hpMax: char.hpMax,
+    fp: state ? state.fp : char.fp,
+    fpMax: char.fpMax,
+    offerings: state ? state.offerings : 0,
+    activeConds,
+    invNames: Array.isArray(state && state.inv) ? state.inv.map((it) => it.name).filter(Boolean) : [],
+    activePromise,
+    recentEntries,
+  };
+}
+
+const GreyPage = ({
+  roll,
+  state,
+  patch,
+  omenSession,
+  setOmenSession,
+  omenControllerRef,
+  voiceOracleEnabled = false,
+  oraclePinRequired = false,
+}) => {
   const omens = window.STONE_OMENS;
   const [target, setTarget] = React.useState('');
   const [stagePhase, setStagePhase] = React.useState(() =>
@@ -34,22 +123,52 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
   );
   const [brokenImgs, setBrokenImgs] = React.useState({});
 
+  // Состояние голосового и текстового вопроса Серому + одноразовый пин-код
+  const [recording, setRecording] = React.useState(false);
+  const [recSec, setRecSec] = React.useState(0);
+  const [recError, setRecError] = React.useState('');
+  const [textMode, setTextMode] = React.useState(false);
+  const [textQuestion, setTextQuestion] = React.useState('');
+  const [oraclePin, setOraclePin] = React.useState(() => readStoredOraclePin());
+  const [pinDraft, setPinDraft] = React.useState('');
+  const [pinPromptOpen, setPinPromptOpen] = React.useState(false);
+  const [pendingActionAfterPin, setPendingActionAfterPin] = React.useState(null); // 'voice' | 'text' | null
+
   const stoneRef = React.useRef(null);
   const shadowRef = React.useRef(null);
   const rafRef = React.useRef(null);
   const watchdogRef = React.useRef(null);
-  const activeRunRef = React.useRef(null); // { runId, omen, line }
+  const activeRunRef = React.useRef(null); // { runId, omen, fallbackLine, aiResultRef }
+
+  const recorderRef = React.useRef(null);
+  const streamRef = React.useRef(null);
+  const chunksRef = React.useRef([]);
+  const recTimerRef = React.useRef(null);
+  const recCancelRef = React.useRef(false);
 
   const away = Boolean(state.thrown || (state.conds && state.conds.lost));
 
-  // Предзагрузка ракурсов для мгновенной смены в полёте (без блокировки интерфейса)
+  // Предзагрузка ракурсов для мгновенной смены в полёте
   React.useEffect(() => {
     const urls = ['assets/ground-bg.png', ...Object.values(STONE_IMAGES)];
-    const unique = Array.from(new Set(urls));
-    unique.forEach((src) => {
+    Array.from(new Set(urls)).forEach((src) => {
       const img = new Image();
       img.src = src;
     });
+  }, []);
+
+  const stopMediaTracks = React.useCallback(() => {
+    clearInterval(recTimerRef.current);
+    recTimerRef.current = null;
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => {
+        try { t.stop(); } catch (e) {}
+      });
+      streamRef.current = null;
+    }
+    recorderRef.current = null;
+    setRecording(false);
+    setRecSec(0);
   }, []);
 
   const resetVisuals = React.useCallback((poseId) => {
@@ -80,8 +199,8 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
     }
   }, []);
 
-  // Идемпотентное завершение конкретного запуска (устаревшие callbacks игнорируются)
-  const finishRun = React.useCallback((runId, pickedOmen, pickedLine) => {
+  // Идемпотентное завершение анимации конкретного запуска
+  const finishRun = React.useCallback((runId, pickedOmen, fallbackLine, aiState) => {
     const ctrl = omenControllerRef.current;
     if (ctrl.runId !== runId) return;
     if (ctrl.settledRunId === runId) return;
@@ -97,11 +216,33 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
     setStagePhase('result');
     resetVisuals(pickedOmen.id);
 
-    const announcement = `Как лёг: Камень ${pickedOmen.land}. Кабан толкует: ${pickedOmen.verdict}. ${pickedLine}`;
+    const ai = aiState || null;
+    if (ai && ai.pending) {
+      setOmenSession({
+        status: 'result',
+        omen: pickedOmen,
+        line: '',
+        question: ai.question || '',
+        aiPending: true,
+        aiNotice: '',
+        runId,
+        announcement: `Как лёг: Камень ${pickedOmen.land}. Кабан толкует: ${pickedOmen.verdict}.`,
+      });
+      return;
+    }
+
+    const finalLine = (ai && ai.interpretation) ? ai.interpretation : fallbackLine;
+    const finalQuestion = (ai && ai.transcript) ? ai.transcript : ((ai && ai.question) || '');
+    const finalNotice = (ai && ai.notice) || '';
+    const announcement = `Как лёг: Камень ${pickedOmen.land}. Кабан толкует: ${pickedOmen.verdict}. ${finalLine}`;
+
     setOmenSession({
       status: 'result',
       omen: pickedOmen,
-      line: pickedLine,
+      line: finalLine,
+      question: finalQuestion,
+      aiPending: false,
+      aiNotice: finalNotice,
       runId,
       announcement,
     });
@@ -111,7 +252,6 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
   React.useEffect(() => {
     const ctrl = omenControllerRef.current;
     if (omenSession.status === 'rolling' && omenSession.omen) {
-      // Если анимация была прервана уходом со вкладки (а не идёт прямо сейчас здесь) — сразу показываем уже выбранный исход
       const isLocallyRunning = Boolean(activeRunRef.current && activeRunRef.current.runId === omenSession.runId);
       if (!isLocallyRunning) {
         finishRun(omenSession.runId, omenSession.omen, omenSession.line);
@@ -129,12 +269,11 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
     }
   }, [omenSession.status, omenSession.runId, omenSession.omen, omenSession.line, omenControllerRef, finishRun, resetVisuals]);
 
-  // При скрытии вкладки браузера, смене prefers-reduced-motion или размонтировании:
-  // прекращаем анимацию и фиксируем уже выбранный исход без повторного броска
+  // При скрытии вкладки браузера, смене prefers-reduced-motion или размонтировании
   React.useEffect(() => {
     const settleIfActive = () => {
       const act = activeRunRef.current;
-      if (act) finishRun(act.runId, act.omen, act.line);
+      if (act) finishRun(act.runId, act.omen, act.fallbackLine, act.aiState);
     };
 
     const onVisibility = () => {
@@ -158,13 +297,15 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
         if (typeof mq.removeEventListener === 'function') mq.removeEventListener('change', onMotionChange);
         else if (typeof mq.removeListener === 'function') mq.removeListener(onMotionChange);
       }
+      recCancelRef.current = true;
+      stopMediaTracks();
       settleIfActive();
       cancelAnimationFrame(rafRef.current);
       clearTimeout(watchdogRef.current);
     };
-  }, [finishRun]);
+  }, [finishRun, stopMediaTracks]);
 
-  const animateStone = (runId, pickedOmen, pickedLine) => {
+  const animateStone = (runId, pickedOmen, fallbackLine, aiState) => {
     const t0 = performance.now();
     const LIFT_END = 110;
     const DROP_END = 300;
@@ -176,7 +317,7 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
         return;
       }
       if (prefersReducedMotionNow() || document.hidden) {
-        finishRun(runId, pickedOmen, pickedLine);
+        finishRun(runId, pickedOmen, fallbackLine, aiState);
         return;
       }
 
@@ -185,7 +326,6 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
       const sh = shadowRef.current;
 
       if (elapsed < LIFT_END) {
-        // 0–110 мс: короткое поднятие, небольшой поворот, без зависания
         const p = elapsed / LIFT_END;
         const ease = 1 - Math.pow(1 - p, 2);
         const y = -48 * ease;
@@ -200,7 +340,6 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
           sh.style.opacity = (0.88 - 0.56 * ease).toFixed(2);
         }
       } else if (elapsed < DROP_END) {
-        // 110–300 мс: быстрое тяжёлое падение к опоре
         const p = (elapsed - LIFT_END) / (DROP_END - LIFT_END);
         const grav = p * p;
         if (!swappedPose && p >= 0.42) {
@@ -220,7 +359,6 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
           sh.style.opacity = (0.32 + 0.60 * grav).toFixed(2);
         }
       } else if (elapsed < SETTLE_END) {
-        // 300–540 мс: один короткий тяжёлый качок с затуханием и полная остановка
         if (!swappedPose) {
           swappedPose = true;
           setDisplayPose(pickedOmen.id);
@@ -268,7 +406,6 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
             sh.style.opacity = '0.88';
           }
         } else {
-          // flat: тяжёлый одиночный качок и плотная посадка
           const rock = Math.sin(p * Math.PI * 1.45) * 4.8 * damp;
           const ty = (1 - p) * 3.5 * damp;
           if (el) {
@@ -281,8 +418,7 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
           }
         }
       } else {
-        // 540 мс: движение завершено, 540–700 мс — плавное появление текста
-        finishRun(runId, pickedOmen, pickedLine);
+        finishRun(runId, pickedOmen, fallbackLine, aiState);
         return;
       }
 
@@ -292,12 +428,12 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
     rafRef.current = requestAnimationFrame(frame);
   };
 
-  // Единый обработчик броска (и кнопка, и тап по камню)
-  const ask = () => {
+  // Единый обработчик запуска броска (обычного или с голосовым/текстовым вопросом для Gemini)
+  const startOmenRun = (oraclePayload) => {
     const ctrl = omenControllerRef.current;
-    // Синхронная блокировка до вызова генератора
     if (ctrl.inFlight || away) return;
     ctrl.inFlight = true;
+    setRecError('');
 
     const prevSession = omenSession;
     const prevPose = displayPose;
@@ -306,7 +442,7 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
     setStagePhase('picking');
 
     let pickedOmen;
-    let pickedLine;
+    let fallbackLine;
     try {
       pickedOmen = window.pickOmen
         ? window.pickOmen(omens)
@@ -314,9 +450,8 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
       if (!pickedOmen || !pickedOmen.id || !Array.isArray(pickedOmen.lines) || pickedOmen.lines.length === 0) {
         throw new Error('Некорректный исход гадания');
       }
-      pickedLine = pickedOmen.lines[Math.floor(Math.random() * pickedOmen.lines.length)];
+      fallbackLine = pickedOmen.lines[Math.floor(Math.random() * pickedOmen.lines.length)];
     } catch (err) {
-      // Ошибка выбора: вернуть предыдущее стабильное состояние без автоповтора
       ctrl.inFlight = false;
       setStagePhase(prevStage);
       setDisplayPose(prevPose);
@@ -326,11 +461,85 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
 
     const nextRunId = ctrl.runId + 1;
     ctrl.runId = nextRunId;
-    activeRunRef.current = { runId: nextRunId, omen: pickedOmen, line: pickedLine };
 
-    // При уменьшенном движении или скрытой вкладке сразу фиксируем исход
+    const useAi = Boolean(oraclePayload && (oraclePayload.audioBase64 || oraclePayload.questionText));
+    const aiState = useAi
+      ? { pending: true, question: oraclePayload.questionText || '', transcript: '', interpretation: '', notice: '' }
+      : null;
+
+    activeRunRef.current = { runId: nextRunId, omen: pickedOmen, fallbackLine, aiState };
+
+    if (useAi) {
+      const liveState = buildLiveContextForOracle(state);
+      const headers = { 'Content-Type': 'application/json' };
+      const activePin = (oraclePayload && oraclePayload.pinOverride) || oraclePin;
+      if (activePin) headers['X-Oracle-Pin'] = activePin;
+
+      fetch('api/ask-grey', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          omenId: pickedOmen.id,
+          audioBase64: oraclePayload.audioBase64 || '',
+          audioMimeType: oraclePayload.audioMimeType || '',
+          questionText: oraclePayload.questionText || '',
+          liveState,
+        }),
+      })
+        .then(async (resp) => {
+          const data = await resp.json().catch(() => ({}));
+          if (resp.status === 401 || (data && data.authRequired)) {
+            saveStoredOraclePin('');
+            setOraclePin('');
+            setPinPromptOpen(true);
+            throw new Error('Нужен верный пин-код для голосового гадания.');
+          }
+          if (!resp.ok || !data || !data.ok || !data.interpretation) {
+            throw new Error((data && data.error) || 'Не удалось получить толкование.');
+          }
+          return data;
+        })
+        .then((data) => {
+          aiState.pending = false;
+          aiState.transcript = data.transcript || aiState.question;
+          aiState.interpretation = data.interpretation;
+          if (omenControllerRef.current.runId !== nextRunId) return;
+          if (omenControllerRef.current.settledRunId === nextRunId) {
+            const ann = `Как лёг: Камень ${pickedOmen.land}. Кабан толкует: ${pickedOmen.verdict}. ${data.interpretation}`;
+            setOmenSession({
+              status: 'result',
+              omen: pickedOmen,
+              line: data.interpretation,
+              question: aiState.transcript,
+              aiPending: false,
+              aiNotice: '',
+              runId: nextRunId,
+              announcement: ann,
+            });
+          }
+        })
+        .catch((err) => {
+          aiState.pending = false;
+          aiState.notice = (err && err.message) || 'Связь моргнула — обычный ответ.';
+          if (omenControllerRef.current.runId !== nextRunId) return;
+          if (omenControllerRef.current.settledRunId === nextRunId) {
+            const ann = `Как лёг: Камень ${pickedOmen.land}. Кабан толкует: ${pickedOmen.verdict}. ${fallbackLine}`;
+            setOmenSession({
+              status: 'result',
+              omen: pickedOmen,
+              line: fallbackLine,
+              question: aiState.question,
+              aiPending: false,
+              aiNotice: aiState.notice,
+              runId: nextRunId,
+              announcement: ann,
+            });
+          }
+        });
+    }
+
     if (prefersReducedMotionNow() || document.hidden) {
-      finishRun(nextRunId, pickedOmen, pickedLine);
+      finishRun(nextRunId, pickedOmen, fallbackLine, aiState);
       return;
     }
 
@@ -338,21 +547,155 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
     setOmenSession({
       status: 'rolling',
       omen: pickedOmen,
-      line: pickedLine,
+      line: fallbackLine,
+      question: useAi ? (oraclePayload.questionText || '') : '',
+      aiPending: useAi,
+      aiNotice: '',
       runId: nextRunId,
       announcement: omenSession.announcement,
     });
 
-    // Страховочный таймер на случай сбоя rAF
     clearTimeout(watchdogRef.current);
     watchdogRef.current = setTimeout(() => {
-      finishRun(nextRunId, pickedOmen, pickedLine);
+      finishRun(nextRunId, pickedOmen, fallbackLine, aiState);
     }, 950);
 
     try {
-      animateStone(nextRunId, pickedOmen, pickedLine);
+      animateStone(nextRunId, pickedOmen, fallbackLine, aiState);
     } catch (err) {
-      finishRun(nextRunId, pickedOmen, pickedLine);
+      finishRun(nextRunId, pickedOmen, fallbackLine, aiState);
+    }
+  };
+
+  const ask = () => startOmenRun(null);
+
+  // Голосовая запись вопроса
+  const startVoiceRecording = async (skipPinCheck) => {
+    if (away || omenControllerRef.current.inFlight || recording) return;
+    setRecError('');
+
+    if (!skipPinCheck && oraclePinRequired && !oraclePin) {
+      setPendingActionAfterPin('voice');
+      setPinPromptOpen(true);
+      return;
+    }
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof window.MediaRecorder === 'undefined') {
+      setRecError('Браузер не даёт записать голос — задай вопрос текстом ниже.');
+      setTextMode(true);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = pickRecorderMimeType();
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+      streamRef.current = stream;
+      recorderRef.current = recorder;
+      chunksRef.current = [];
+      recCancelRef.current = false;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        const wasCancelled = recCancelRef.current;
+        const rawMime = recorder.mimeType || mimeType || 'audio/webm';
+        const parts = chunksRef.current.slice();
+        chunksRef.current = [];
+        stopMediaTracks();
+
+        if (wasCancelled) return;
+        if (!parts.length) {
+          setRecError('Запись вышла пустой — попробуй ещё раз или напиши вопрос.');
+          return;
+        }
+        try {
+          const blob = new Blob(parts, { type: rawMime });
+          if (blob.size < 250) {
+            setRecError('Слишком короткая запись — скажи пару слов и нажми «Бросить Серого».');
+            return;
+          }
+          const audioBase64 = await blobToBase64(blob);
+          startOmenRun({ audioBase64, audioMimeType: rawMime });
+        } catch (err) {
+          setRecError('Не удалось обработать запись — попробуй текстом.');
+        }
+      };
+
+      recorder.start();
+      setRecording(true);
+      setRecSec(0);
+      setTextMode(false);
+
+      const startedAt = Date.now();
+      clearInterval(recTimerRef.current);
+      recTimerRef.current = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+        setRecSec(elapsed);
+        if (elapsed >= MAX_REC_SECONDS && recorderRef.current && recorderRef.current.state === 'recording') {
+          recorderRef.current.stop();
+        }
+      }, 250);
+    } catch (err) {
+      stopMediaTracks();
+      setRecError('Нет доступа к микрофону. Разреши его в браузере или напиши вопрос текстом.');
+      setTextMode(true);
+    }
+  };
+
+  const finishVoiceAndRoll = () => {
+    recCancelRef.current = false;
+    if (recorderRef.current && recorderRef.current.state === 'recording') {
+      recorderRef.current.stop();
+    } else {
+      stopMediaTracks();
+    }
+  };
+
+  const cancelVoiceRecording = () => {
+    recCancelRef.current = true;
+    if (recorderRef.current && recorderRef.current.state === 'recording') {
+      recorderRef.current.stop();
+    } else {
+      stopMediaTracks();
+    }
+  };
+
+  const submitTextQuestion = (e) => {
+    if (e) e.preventDefault();
+    const q = textQuestion.trim();
+    if (!q || away || omenControllerRef.current.inFlight) return;
+    if (oraclePinRequired && !oraclePin) {
+      setPendingActionAfterPin('text');
+      setPinPromptOpen(true);
+      return;
+    }
+    setTextQuestion('');
+    setTextMode(false);
+    startOmenRun({ questionText: q });
+  };
+
+  const confirmOraclePin = (e) => {
+    if (e) e.preventDefault();
+    const cleaned = pinDraft.trim();
+    if (!cleaned) return;
+    saveStoredOraclePin(cleaned);
+    setOraclePin(cleaned);
+    setPinDraft('');
+    setPinPromptOpen(false);
+    setRecError('');
+    const nextAction = pendingActionAfterPin;
+    setPendingActionAfterPin(null);
+    if (nextAction === 'voice') {
+      startVoiceRecording(true);
+    } else if (nextAction === 'text' && textQuestion.trim()) {
+      const q = textQuestion.trim();
+      setTextQuestion('');
+      setTextMode(false);
+      startOmenRun({ questionText: q, pinOverride: cleaned });
     }
   };
 
@@ -367,7 +710,16 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
     setDisplayPose('idle');
     setStagePhase('idle');
     resetVisuals('idle');
-    setOmenSession({ status: 'idle', omen: null, line: '', runId: ctrl.runId, announcement: '' });
+    setOmenSession({
+      status: 'idle',
+      omen: null,
+      line: '',
+      question: '',
+      aiPending: false,
+      aiNotice: '',
+      runId: ctrl.runId,
+      announcement: '',
+    });
   };
 
   const fetchGrey = () => {
@@ -390,7 +742,9 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
   };
 
   const handleStageTap = () => {
-    if (away) {
+    if (recording) {
+      finishVoiceAndRoll();
+    } else if (away) {
       fetchGrey();
     } else if (rolledAway) {
       fetchLocal();
@@ -398,6 +752,8 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
       ask();
     }
   };
+
+  const formatTimer = (sec) => `0:${String(Math.min(sec, MAX_REC_SECONDS)).padStart(2, '0')}`;
 
   return (
     <React.Fragment>
@@ -441,7 +797,7 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
             className="stone-hit-btn"
             onClick={handleStageTap}
             disabled={isRolling}
-            aria-label={rolledAway ? 'Догнать Серого' : 'Спросить Серого — уронить камень'}
+            aria-label={recording ? 'Остановить запись и бросить Серого' : rolledAway ? 'Догнать Серого' : 'Спросить Серого — уронить камень'}
           >
             {!stoneImgBroken ? (
               <React.Fragment>
@@ -456,7 +812,6 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
                 />
               </React.Fragment>
             ) : (
-              /* Безопасный фолбэк при недоступной картинке ракурса — без ложной иллюстрации другого положения */
               <div style={{
                 display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10,
                 padding: '16px 22px', borderRadius: 'var(--r-2)',
@@ -478,7 +833,7 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
         {omenSession.announcement}
       </div>
 
-      {/* Блок наблюдения и толкования — фиксированная мин. высота удерживает кнопку на месте */}
+      {/* Блок наблюдения и толкования */}
       <div className="omen-readout">
         {away && (
           <div style={{ paddingTop: 6 }}>
@@ -528,45 +883,181 @@ const GreyPage = ({ roll, state, patch, omenSession, setOmenSession, omenControl
               Камень {currentOmen.land}
             </div>
 
-            <div style={{ marginTop: 14 }}>
+            {omenSession.question && (
+              <div style={{ marginTop: 8, fontSize: 13.5, color: 'var(--fg-faint)', lineHeight: 1.4, overflowWrap: 'anywhere' }}>
+                Вопрос: «{omenSession.question}»
+              </div>
+            )}
+
+            <div style={{ marginTop: 12 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px' }}>
                 <span style={{ fontSize: 14, color: 'var(--fg-muted)' }}>Кабан толкует</span>
                 <span style={{ fontSize: 14, fontWeight: 600, color: tone.color }}>
                   · {currentOmen.verdict}
                 </span>
               </div>
-              <p style={{ margin: '5px 0 0', fontSize: 16, color: 'var(--fg)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
-                {omenSession.line}
-              </p>
+              {omenSession.aiPending ? (
+                <p style={{ margin: '5px 0 0', fontSize: 15.5, color: 'var(--fg-muted)', lineHeight: 1.5 }}>
+                  Кабан чешет затылок и прикидывает, что бы это значило…
+                </p>
+              ) : (
+                <p style={{ margin: '5px 0 0', fontSize: 16, color: 'var(--fg)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
+                  {omenSession.line}
+                </p>
+              )}
+              {omenSession.aiNotice && (
+                <div style={{ marginTop: 6, fontSize: 12.5, color: 'var(--fg-faint)' }}>
+                  {omenSession.aiNotice}
+                </div>
+              )}
             </div>
           </div>
         )}
       </div>
 
-      {/* Основная светлая кнопка */}
+      {/* Основные действия гадания */}
       <div style={{ marginTop: 18 }}>
         {away ? (
           <Btn variant="prim" size="lg" onClick={fetchGrey} style={{ width: '100%' }}>
             Догнать и вернуть Серого
           </Btn>
-        ) : rolledAway ? (
-          <Btn variant="prim" size="lg" onClick={fetchLocal} style={{ width: '100%' }}>
-            Догнать Серого
-          </Btn>
+        ) : recording ? (
+          <div style={{
+            padding: '12px 14px',
+            borderRadius: 'var(--r-2)',
+            background: 'var(--surface)',
+            border: '1px solid var(--danger-ring)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14.5, fontWeight: 600, color: 'var(--fg)' }}>
+                <span className="rec-dot" aria-hidden="true" />
+                <span>Говори вопрос Серому…</span>
+              </span>
+              <span className="t-num" style={{ fontSize: 13.5, color: 'var(--fg-muted)' }}>
+                {formatTimer(recSec)} / 0:{MAX_REC_SECONDS}
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Btn variant="prim" onClick={finishVoiceAndRoll} style={{ flex: 1 }}>
+                <Icon name="stop" size={16} /> Бросить Серого
+              </Btn>
+              <Btn variant="ghost" onClick={cancelVoiceRecording}>
+                Отмена
+              </Btn>
+            </div>
+          </div>
         ) : (
-          <Btn
-            variant="prim"
-            size="lg"
-            onClick={ask}
-            disabled={isRolling}
-            style={{ width: '100%' }}
-          >
-            {isRolling ? 'Камень падает…' : showResult ? 'Спросить снова' : 'Спросить Серого'}
-          </Btn>
+          <React.Fragment>
+            {rolledAway ? (
+              <Btn variant="prim" size="lg" onClick={fetchLocal} style={{ width: '100%' }}>
+                Догнать Серого
+              </Btn>
+            ) : (
+              <Btn
+                variant="prim"
+                size="lg"
+                onClick={ask}
+                disabled={isRolling}
+                style={{ width: '100%' }}
+              >
+                {isRolling ? 'Камень падает…' : showResult ? 'Спросить снова' : 'Спросить Серого'}
+              </Btn>
+            )}
+
+            {voiceOracleEnabled && !rolledAway && (
+              <div style={{ marginTop: 10 }}>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <Btn
+                    variant="sec"
+                    onClick={() => startVoiceRecording(false)}
+                    disabled={isRolling || Boolean(omenSession.aiPending)}
+                    style={{ flex: 1 }}
+                  >
+                    <Icon name="mic" size={17} />
+                    <span>Спросить вслух</span>
+                  </Btn>
+                  <Btn
+                    variant="ghost"
+                    onClick={() => { setTextMode((v) => !v); setRecError(''); }}
+                    disabled={isRolling || Boolean(omenSession.aiPending)}
+                    ariaLabel="Задать вопрос текстом"
+                    style={{ padding: '0 13px' }}
+                  >
+                    <Icon name="edit" size={17} />
+                  </Btn>
+                </div>
+
+                {pinPromptOpen && (
+                  <form
+                    onSubmit={confirmOraclePin}
+                    style={{
+                      marginTop: 8,
+                      padding: '10px 12px',
+                      borderRadius: 'var(--r-2)',
+                      background: 'var(--surface)',
+                      border: '1px solid var(--rule)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ fontSize: 13.5, color: 'var(--fg-muted)' }}>
+                      Введи пин-код один раз — запомнится на этом устройстве.
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        placeholder="Пин-код…"
+                        aria-label="Пин-код для голосового гадания"
+                        value={pinDraft}
+                        onChange={(e) => setPinDraft(e.target.value)}
+                        className="ui-input t-num"
+                        style={{ flex: 1 }}
+                      />
+                      <Btn variant="prim" type="submit" disabled={!pinDraft.trim()}>
+                        Открыть
+                      </Btn>
+                      <Btn variant="ghost" onClick={() => { setPinPromptOpen(false); setPendingActionAfterPin(null); }}>
+                        <Icon name="x" size={16} />
+                      </Btn>
+                    </div>
+                  </form>
+                )}
+
+                {textMode && (
+                  <form onSubmit={submitTextQuestion} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                    <input
+                      type="text"
+                      className="ui-input"
+                      placeholder="Спросить словами, например: лезть в склеп?"
+                      aria-label="Вопрос для Кабана и Серого"
+                      value={textQuestion}
+                      onChange={(e) => setTextQuestion(e.target.value)}
+                      maxLength={300}
+                      style={{ flex: 1 }}
+                    />
+                    <Btn variant="prim" type="submit" disabled={!textQuestion.trim() || isRolling}>
+                      Бросить
+                    </Btn>
+                  </form>
+                )}
+
+                {recError && (
+                  <div role="alert" style={{ marginTop: 8, fontSize: 13.5, color: 'var(--danger-hi)', lineHeight: 1.4 }}>
+                    {recError}
+                  </div>
+                )}
+              </div>
+            )}
+          </React.Fragment>
         )}
       </div>
 
-      {/* Быстрые проверки Воля 13 | Бесстрашие 17 — как в выбранном макете */}
+      {/* Быстрые проверки Воля 13 | Бесстрашие 17 */}
       <div style={{
         display: 'grid',
         gridTemplateColumns: '1fr 1px 1fr',

@@ -564,3 +564,18 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* Спокойный индикатор записи голоса */
+.rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--danger-hi);
+  flex: none;
+  animation: rec-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes rec-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
