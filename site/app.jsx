@@ -143,7 +143,8 @@ const App = () => {
   }, [openArtStudio]);
 
   const greyAway = Boolean(state.thrown || (state.conds && state.conds.lost));
-  const returnGrey = () => patch((s) => ({ thrown: false, conds: { ...s.conds, lost: false } }));
+  const holderAssembled = !greyAway && state.holderAssembled !== false;
+  const returnGrey = () => patch((s) => ({ thrown: false, holderAssembled: false, conds: { ...s.conds, lost: false } }));
 
   const chronicle = state.chronicle || window.StoreCore.emptyChronicle();
   const resolvedPin = React.useMemo(
@@ -467,6 +468,7 @@ const App = () => {
             onClose={() => setArtRequest(null)}
             onSaved={bumpArtVersion}
             pinRequired={oraclePinRequired}
+            holderAssembled={holderAssembled}
           />
         )}
       </div>

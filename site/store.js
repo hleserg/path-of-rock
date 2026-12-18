@@ -37,6 +37,7 @@
       inv: c.inventory.map((it) => ({ ...it })),
       offerings: 3,
       thrown: false,
+      holderAssembled: true,
       chronicle: emptyChronicle(),
     };
   }
@@ -55,6 +56,7 @@
       inv: Array.isArray(state.inv) ? state.inv.map((it) => ({ ...it })) : [],
       offerings: typeof state.offerings === 'number' && Number.isFinite(state.offerings) ? state.offerings : 3,
       thrown: !!state.thrown,
+      holderAssembled: state.holderAssembled !== undefined ? !!state.holderAssembled : true,
     };
   }
 
@@ -327,6 +329,9 @@
     if (rawCore.thrown !== undefined && typeof rawCore.thrown !== 'boolean') {
       throw new Error('Поле thrown должно быть логическим значением.');
     }
+    if (rawCore.holderAssembled !== undefined && typeof rawCore.holderAssembled !== 'boolean') {
+      throw new Error('Поле holderAssembled должно быть логическим значением.');
+    }
 
     const d = defaults(char);
     const mergedCore = {
@@ -337,6 +342,7 @@
       inv: Array.isArray(rawCore.inv) ? rawCore.inv.map((it) => ({ ...it })) : d.inv,
       offerings: rawCore.offerings !== undefined ? rawCore.offerings : d.offerings,
       thrown: rawCore.thrown !== undefined ? rawCore.thrown : d.thrown,
+      holderAssembled: rawCore.holderAssembled !== undefined ? rawCore.holderAssembled : d.holderAssembled,
     };
 
     const version = parsedObj._v;
@@ -406,6 +412,7 @@
         inv: Array.isArray(parsed.inv) ? parsed.inv : d.inv,
         offerings: typeof parsed.offerings === 'number' && Number.isFinite(parsed.offerings) ? parsed.offerings : d.offerings,
         thrown: typeof parsed.thrown === 'boolean' ? parsed.thrown : d.thrown,
+        holderAssembled: typeof parsed.holderAssembled === 'boolean' ? parsed.holderAssembled : d.holderAssembled,
         chronicle,
       };
       return {

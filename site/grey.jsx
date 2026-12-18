@@ -103,6 +103,7 @@ function buildLiveContextForOracle(state) {
     fp: state ? state.fp : char.fp,
     fpMax: char.fpMax,
     offerings: state ? state.offerings : 0,
+    holderAssembled: !(state && (state.thrown || (state.conds && state.conds.lost))) && (!state || state.holderAssembled !== false),
     activeConds,
     invNames: Array.isArray(state && state.inv) ? state.inv.map((it) => it.name).filter(Boolean) : [],
     activePromise,
@@ -156,6 +157,7 @@ const GreyPage = ({
   const recCancelRef = React.useRef(false);
 
   const away = Boolean(state.thrown || (state.conds && state.conds.lost));
+  const holderAssembled = !away && state.holderAssembled !== false;
 
   // Предзагрузка ракурсов для мгновенной смены в полёте
   React.useEffect(() => {
@@ -443,6 +445,9 @@ const GreyPage = ({
     if (ctrl.inFlight || away) return;
     ctrl.inFlight = true;
     setRecError('');
+    if (state.holderAssembled !== false) {
+      patch({ holderAssembled: false });
+    }
 
     const prevSession = omenSession;
     const prevPose = displayPose;
@@ -952,6 +957,34 @@ const GreyPage = ({
 
       {/* Основные действия гадания */}
       <div style={{ marginTop: 18 }}>
+        {!away && !recording && (
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            marginBottom: 10,
+            padding: '7px 10px',
+            borderRadius: 'var(--r-1)',
+            background: 'var(--surface)',
+            border: '1px solid var(--hairline)',
+          }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, color: 'var(--fg-muted)', minWidth: 0 }}>
+              <Icon name="mace" size={15} color={holderAssembled ? 'var(--fg)' : 'var(--fg-faint)'} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {holderAssembled ? 'Серый застёгнут в держале (3d+3)' : 'Держало расстёгнуто · Серый на руках'}
+              </span>
+            </span>
+            <Btn
+              variant="ghost"
+              size="sm"
+              onClick={() => patch({ holderAssembled: !holderAssembled })}
+              style={{ flex: 'none' }}
+            >
+              {holderAssembled ? 'Расстегнуть' : 'Застегнуть'}
+            </Btn>
+          </div>
+        )}
         {away ? (
           <Btn variant="prim" size="lg" onClick={fetchGrey} style={{ width: '100%' }}>
             Догнать и вернуть Серого
@@ -998,7 +1031,13 @@ const GreyPage = ({
                 disabled={isRolling}
                 style={{ width: '100%' }}
               >
-                {isRolling ? 'Камень падает…' : showResult ? 'Спросить снова' : 'Спросить Серого'}
+                {isRolling
+                  ? 'Камень падает…'
+                  : holderAssembled
+                    ? 'Расстегнуть держало и спросить'
+                    : showResult
+                      ? 'Спросить снова'
+                      : 'Спросить Серого'}
               </Btn>
             )}
 

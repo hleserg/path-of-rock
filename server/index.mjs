@@ -491,6 +491,9 @@ async function handleKabanSay(req, res) {
     if (typeof ls.hp === 'number' && typeof ls.hpMax === 'number' && ls.hp < ls.hpMax) {
       ctxBits.push(`Кабан ранен: ОЖ ${ls.hp}/${ls.hpMax}`);
     }
+    if (typeof ls.holderAssembled === 'boolean') {
+      ctxBits.push(`Держало Серого: ${ls.holderAssembled ? 'в сборе (Серый застёгнут внутри)' : 'расстёгнуто (Серый на руках)'}`);
+    }
     if (Array.isArray(ls.activeConds) && ls.activeConds.length > 0) {
       ctxBits.push(`Состояния: ${ls.activeConds.join(', ')}`);
     }
@@ -614,7 +617,8 @@ async function handleDraw(req, res) {
     return sendJson(res, 400, { ok: false, error: 'Опиши сцену или продиктуй пару слов.' });
   }
 
-  const prompt = buildDrawPrompt({ mode, style, subject, extra });
+  const holderAssembled = typeof body.holderAssembled === 'boolean' ? body.holderAssembled : undefined;
+  const prompt = buildDrawPrompt({ mode, style, subject, extra, holderAssembled });
   const inputBlocks = [];
   for (const refFile of getReferenceFiles(style, `${subject} ${extra}`.trim())) {
     const b64 = loadRefImageBase64(refFile);

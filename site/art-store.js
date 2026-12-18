@@ -249,7 +249,7 @@
     return 'downloaded';
   }
 
-  async function requestDraw({ mode, style, subject, extra, aspectRatio, audioBase64, audioMimeType, pin }) {
+  async function requestDraw({ mode, style, subject, extra, aspectRatio, audioBase64, audioMimeType, holderAssembled, pin }) {
     const headers = { 'Content-Type': 'application/json' };
     const activePin = typeof pin === 'string' && pin.trim() ? pin.trim() : readOraclePin();
     if (activePin) headers['X-Oracle-Pin'] = activePin;
@@ -265,6 +265,7 @@
         aspectRatio: aspectRatio || undefined,
         audioBase64: audioBase64 || '',
         audioMimeType: audioMimeType || '',
+        holderAssembled: typeof holderAssembled === 'boolean' ? holderAssembled : undefined,
       }),
     });
 

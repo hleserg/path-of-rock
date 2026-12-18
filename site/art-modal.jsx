@@ -36,7 +36,7 @@ function artBlobToBase64(blob) {
   });
 }
 
-const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
+const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired, holderAssembled }) => {
   const [style, setStyle] = React.useState('scratch');
   const [subject, setSubject] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -237,6 +237,9 @@ const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
     setNeedPin(false);
 
     try {
+      const effectiveHolderAssembled = (req.mode === 'vision')
+        ? false
+        : (typeof holderAssembled === 'boolean' ? holderAssembled : undefined);
       const data = await store.requestDraw({
         mode: req.mode || 'scene',
         style: targetStyle,
@@ -245,6 +248,7 @@ const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
         aspectRatio: req.aspectRatio,
         audioBase64: useAudio ? opts.audioBase64 : '',
         audioMimeType: useAudio ? opts.audioMimeType : '',
+        holderAssembled: effectiveHolderAssembled,
         pin: pinToUse,
       });
 

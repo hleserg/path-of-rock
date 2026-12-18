@@ -116,6 +116,9 @@ export function buildDivinationUserPrompt({ omen, liveState, questionText, hasAu
     if (typeof liveState.offerings === 'number') {
       parts.push(`Собрано камешков-приношений: ${liveState.offerings}.`);
     }
+    if (typeof liveState.holderAssembled === 'boolean') {
+      parts.push(`Держало Серого: ${liveState.holderAssembled ? 'в сборе (Серый застёгнут)' : 'расстёгнуто (Серый на руках)'}.`);
+    }
     if (Array.isArray(liveState.invNames) && liveState.invNames.length > 0) {
       parts.push(`С собой в скарбе: ${liveState.invNames.slice(0, 16).join(', ')}.`);
     }

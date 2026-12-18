@@ -7,7 +7,17 @@ export const VALID_STYLES = new Set(['scratch', 'grim', 'relic', 'vision']);
 export const VALID_MODES = new Set(['chronicle', 'scene', 'item', 'catch', 'vision']);
 
 const HOLDER_SUBJECT_RE = /держал|оправ/i;
+const HOLDER_UNLATCHED_RE = /(?:в\s+руках|в\s+ладон|на\s+земл|гада|расст[её]гнут|пуст\w*\s+держал|вынул|мешоч|метнул|бросил\s+сер)/iu;
+const HOLDER_ASSEMBLED_RE = /(?:в\s+сборе|заст[её]гнут|на\s+плече|удар\w*\s+держал|размах\w*\s+держал|палиц)/iu;
 const WHOLE_PARTY_RE = /(?:^|[^\p{L}])(?:отряд|спутник|команд|друз|товарищ|парти|втро[её]м|вчетвером|все\s+вместе)/iu;
+
+export function resolveHolderVisualState({ mode, subject, extra, holderAssembled } = {}) {
+  const combined = `${String(subject || '')} ${String(extra || '')}`.trim();
+  if (mode === 'vision' || HOLDER_UNLATCHED_RE.test(combined)) return 'unlatched';
+  if (HOLDER_ASSEMBLED_RE.test(combined)) return 'assembled';
+  if (typeof holderAssembled === 'boolean') return holderAssembled ? 'assembled' : 'unlatched';
+  return 'auto';
+}
 
 export const COMPANIONS = [
   {
@@ -98,15 +108,28 @@ const CANON_BASE = [
   MATERIAL_CULTURE,
   'Kaban: massive, broad-shouldered, simple-minded, illiterate man in his late 20s to early 30s from the Grey Lands. Clean-shaven or very faint light stubble (NO full beard). Short cropped sandy-brown hair. Distinct vertical scar crossing his right eye and upper cheek. Wears a jagged, patchy brown fur pelt mantle draped over a worn muted olive-grey tunic, tied cloth belt, brown leather chest sling pouch/bib carrying Seriy against his chest, cloth-wrapped forearms and shins, and simple worn flat-soled dark leather boots. (Only draw a helmet or chainmail armor if the scene text explicitly mentions them.)',
   'Seriy: an ordinary, matte, asymmetric rough grey boulder with a subtle natural diagonal crack. Strictly mundane plain rock — NO glowing eye, NO runes, NO magic sparks, NO light emanating from it.',
-  'Weapon ("Держало Серого"): Kaban\'s removable hand-forged dark-iron mace cradle on a short weathered dark-wood handle, holding Seriy intact inside its curved hinged iron jaws (shown both assembled and open in the holder reference). Whenever Kaban wields a mace or fights, depict this exact iron-cradle stone mace (NOT a generic spiked morningstar); when walking, resting, or praying peacefully, he carries his simple rough wooden walking staff or keeps Seriy in his chest pouch or on the ground for divination.',
+  'Weapon ("Держало Серого"): Kaban\'s removable hand-forged dark-iron mace cradle on a short weathered dark-wood handle, holding Seriy intact inside its curved hinged iron jaws. Whenever Kaban wields a mace or fights with the assembled weapon, depict this exact iron-cradle stone mace (NOT a generic spiked morningstar); when walking, resting, or praying peacefully, he carries his simple rough wooden walking staff or keeps Seriy in his chest pouch or on the ground for divination.',
+  'SINGLE SERIY RULE (CRITICAL — NEVER VIOLATE): There is strictly ONE boulder Seriy in the entire world. NEVER draw two grey boulders on the same image! NEVER show Seriy both in Kaban\'s hands/pouch/on the ground AND locked inside "Держало Серого" at the same time! The two states are strictly mutually exclusive: (A) if Seriy is held in Kaban\'s hands, kept in his chest pouch, lying on the ground, thrown, or used for divination, then "Держало Серого" (if shown anywhere in the frame) MUST be UNLATCHED, OPEN (hinged curved top arch swung open), and COMPLETELY EMPTY with ZERO rock inside; (B) if Seriy is locked inside the closed assembled mace "Держало Серого", then Kaban\'s hands (other than holding the mace handle) and chest pouch MUST NOT hold a second stone, and there MUST NOT be a second Seriy on the ground.',
   'Eerie lighting note: dim corpse-pale spire light or faint greenish brazier flame may appear ONLY when the scene explicitly depicts an ancient city, temple, or eldritch shrine — NEVER on Kaban, Seriy, or ordinary everyday gear.',
   'STRICT RULES: NO gold coins or glossy treasure glitter, NO readable words, NO letters, NO numbers, NO captions, NO UI elements, NO watermarks, NO URLs, NO corner sparkle logos, NO reference-sheet layout, NO duplicate poses, NO inset close-up boxes, NO callout arrows.',
 ].join(' ');
 
-export function buildDrawPrompt({ mode, style, subject, extra }) {
+function buildHolderStateDirective(state) {
+  if (state === 'unlatched') {
+    return 'HOLDER & SERIY STATE FOR THIS SCENE: Seriy is OUT of the holder (in Kaban\'s hands, chest pouch, or on the ground). If "Держало Серого" appears anywhere in the scene (on the ground, leaning against a rock, or at his belt), its forged iron cradle MUST be UNLATCHED, OPEN (hinged arch swung up), and COMPLETELY EMPTY with NO stone inside! NEVER draw a second stone inside the holder.';
+  }
+  if (state === 'assembled') {
+    return 'HOLDER & SERIY STATE FOR THIS SCENE: Seriy is LOCKED INSIDE the closed forged-iron cradle of "Держало Серого" (assembled mace). Do NOT draw any second grey boulder in Kaban\'s other hand, chest pouch, or on the ground — his chest pouch is flat and empty.';
+  }
+  return 'HOLDER & SERIY STATE FOR THIS SCENE: Keep strictly ONE Seriy in the entire frame: either locked inside the closed holder (with empty chest pouch and no stone in hands/ground), OR out in Kaban\'s hands/ground/pouch (with the holder, if visible, unlatched, open, and completely empty).';
+}
+
+export function buildDrawPrompt({ mode, style, subject, extra, holderAssembled }) {
   const cleanSubject = String(subject || '').trim().slice(0, 500);
   const cleanExtra = String(extra || '').trim().slice(0, 500);
   const combinedText = `${cleanSubject} ${cleanExtra}`.trim();
+  const holderState = resolveHolderVisualState({ mode, subject: cleanSubject, extra: cleanExtra, holderAssembled });
+  const holderDirective = buildHolderStateDirective(holderState);
   const contextLine = cleanExtra
     ? `Scene / subject: ${cleanSubject}\nAdditional context (Kaban's note/feeling): ${cleanExtra}`
     : `Scene / subject: ${cleanSubject}`;
@@ -118,7 +141,8 @@ export function buildDrawPrompt({ mode, style, subject, extra }) {
     return [
       'Create a crude, primitive rock-carving / chalk-and-flint etching scratched by hand onto a matte dark charcoal slate slab (#151B1C).',
       'Kaban is completely illiterate, so he remembers events by scratching naive, confident drawings into stone: rough pale-ash lines (#E9EDE5) with faint dusty grey shading (#ADB5B4) and minimal muted rust-ochre scratches (#B66657).',
-      `Use the ${totalRefs} attached references: (1) Kaban's character sheet — keep his clean-shaven square jaw (NO beard), short cropped hair, tiny vertical scratch-scar over one eye, jagged fur mantle, and chest pouch; (2) Seriy's asymmetric grey boulder with diagonal crack — drawn noticeably larger and more dignified in Kaban's naive heroic eyes; (3) his iron-cradle stone mace ("Держало Серого") — if a weapon appears, sketch a crude simplified mace holding the boulder in its rounded iron cradle.${compLines ? ' ' + compLines : ''}`,
+      `Use the ${totalRefs} attached references: (1) Kaban's character sheet — keep his clean-shaven square jaw (NO beard), short cropped hair, tiny vertical scratch-scar over one eye, jagged fur mantle, and chest pouch; (2) Seriy's asymmetric grey boulder with diagonal crack — drawn noticeably larger and more dignified in Kaban's naive heroic eyes; (3) the SAME single iron-cradle holder ("Держало Серого") shown in two mutually exclusive states (assembled on the left, unlatched and empty on the right) — if a weapon appears, draw strictly ONE Seriy (never both loose and inside the holder!).${compLines ? ' ' + compLines : ''}`,
+      holderDirective,
       'Depict a SINGLE scene through Kaban\'s eyes with earnest, slightly skewed heroic exaggeration. Keep every depicted object strictly pre-industrial (wood, stone, bone, twine, iron). Do NOT draw reference-sheet boxes or duplicate figures. Strictly NO letters, NO words, NO numbers, NO modern symbols, NO glowing magic.',
       CANON_BASE,
       contextLine,
@@ -143,7 +167,8 @@ export function buildDrawPrompt({ mode, style, subject, extra }) {
       'Reference 1 (character sheet): Kaban\'s exact face, vertical right-eye scar, clean-shaven jaw (NO beard), short sandy-brown hair, broad build, and fur-mantle outfit with chest pouch. Draw ONE single cohesive scene with ONE Kaban — do NOT reproduce the turnaround layout, duplicate figure, inset close-up boxes, or callout leader lines.',
       `Reference 2 (art-style & mood reference ONLY): match its gritty inked comic/graphic-novel painterly art style (crisp dark ink outlines, muted desaturated earth/slate/charcoal tones), cracked dry earth, dead trees, and bleak overcast mood. IMPORTANT: do NOT copy the modern-looking boxy rectangular concrete apartment buildings from Reference 2's background! Instead, for backgrounds depict either desolate empty Grey Lands or ancient weathered Dying Earth ruins — eroded cyclopean stone monoliths, crumbling basalt and masonry arches, half-buried strange alien pillars, or distant asymmetric twisted-spire hive-towers. ZERO modern rectangular concrete apartment blocks, ZERO window grids, ZERO exposed steel rebar. ${bgPeopleRule}`,
       'Reference 3 (stone): Seriy\'s exact matte grey boulder silhouette and natural diagonal crack.',
-      'Reference 4 (holder mace): "Держало Серого" — Kaban\'s removable hand-forged dark-iron mace cradle with weathered dark-wood handle holding Seriy intact (use this exact weapon whenever the scene shows combat or his mace).',
+      'Reference 4 (holder mace — two states of the SAME single item): "Держало Серого" — Kaban\'s removable hand-forged dark-iron mace cradle with weathered dark-wood handle. Reference 4 shows it in TWO mutually exclusive states: assembled with Seriy locked inside (left), and unlatched/open/empty when Seriy is taken out (right). NEVER draw both stones at once — Seriy is strictly ONE unique boulder!',
+      holderDirective,
       compRefsBlock,
       'UNIFIED ART STYLE: Every single character in the scene (including any companion taken from a photorealistic reference photo) MUST be rendered in the exact same cohesive gritty inked comic/graphic-novel painterly style with unified muted overcast lighting — never paste a photorealistic figure into an inked illustration.',
       'Heavy overcast grey haze or directional side lighting, moody subdued palette blending Reference 2 with deep charcoal (#151B1C), cool slate grey (#222A2B), pale ash highlights (#E9EDE5), and sparse muted rust accents (#B66657).',

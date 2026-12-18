@@ -167,6 +167,25 @@ test('kaban oracle system instruction includes Dying Earth world context', () =>
   assert.match(sys, /Колдунья/);
   assert.ok(!data.CHAR.attacks.some((a) => a.id === 'mace'), 'Old two-handed mace should be removed from attacks');
   assert.ok(data.CHAR.attacks.some((a) => a.id === 'heavy-mace'), 'Heavy mace should remain in attacks');
+  assert.equal(data.CHAR.attacks[0].name, 'Держало Серого');
+  assert.equal(data.CHAR.attacks[0].emptyProfile.dmg, '3d+1');
+});
+
+test('resolveHolderVisualState and buildDrawPrompt enforce Single-Seriy rule', () => {
+  assert.equal(artPrompt.resolveHolderVisualState({ mode: 'vision', subject: 'Что делать?' }), 'unlatched');
+  assert.equal(artPrompt.resolveHolderVisualState({ mode: 'scene', subject: 'Кабан держит Серого в ладонях' }), 'unlatched');
+  assert.equal(artPrompt.resolveHolderVisualState({ mode: 'scene', subject: 'Рядом расстёгнутое держало' }), 'unlatched');
+  assert.equal(artPrompt.resolveHolderVisualState({ mode: 'scene', subject: 'Держало Серого на плече' }), 'assembled');
+  assert.equal(artPrompt.resolveHolderVisualState({ mode: 'scene', subject: 'Кабан идёт по дороге', holderAssembled: false }), 'unlatched');
+  assert.equal(artPrompt.resolveHolderVisualState({ mode: 'scene', subject: 'Кабан идёт по дороге', holderAssembled: true }), 'assembled');
+  assert.equal(artPrompt.resolveHolderVisualState({ mode: 'scene', subject: 'Кабан идёт по дороге' }), 'auto');
+
+  const pUnlatched = artPrompt.buildDrawPrompt({ mode: 'scene', style: 'grim', subject: 'Кабан с Серым в ладонях' });
+  assert.match(pUnlatched, /SINGLE SERIY RULE/);
+  assert.match(pUnlatched, /UNLATCHED, OPEN.*COMPLETELY EMPTY/);
+
+  const pAssembled = artPrompt.buildDrawPrompt({ mode: 'scene', style: 'grim', subject: 'Кабан стоит', holderAssembled: true });
+  assert.match(pAssembled, /LOCKED INSIDE the closed forged-iron cradle/);
 });
 
 test('detectCompanions and getReferenceFiles attach matching companion refs and all asset files exist', () => {

@@ -246,6 +246,7 @@ const WordPage = ({
           liveState: {
             hp: state ? state.hp : (char ? char.hp : 20),
             hpMax: char ? char.hpMax : 20,
+            holderAssembled: !(state && (state.thrown || (state.conds && state.conds.lost))) && (!state || state.holderAssembled !== false),
             activeConds,
             activePromise: openPromises[0] ? { text: openPromises[0].text } : null,
           },

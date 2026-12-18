@@ -250,6 +250,9 @@ const GearPage = ({
     }));
   };
 
+  const greyAway = Boolean(state.thrown || (state.conds && state.conds.lost));
+  const holderAssembled = !greyAway && state.holderAssembled !== false;
+
   const hasHolder = React.useMemo(
     () => (state.inv || []).some((it) => /держал/i.test((it && it.name) || '')),
     [state.inv]
@@ -258,7 +261,7 @@ const GearPage = ({
   const addHolder = () => {
     if (hasHolder) return;
     patch((s) => ({
-      inv: [...s.inv, { name: 'Держало Серого', note: 'съёмная кованая оправа-булава под Серого · камень вынимается для гадания', icon: 'spiked-mace', cat: 'Оружие' }],
+      inv: [...s.inv, { name: 'Держало Серого', note: 'съёмная кованая оправа под Серого · в сборе 3d+3 (9Н), пустое 3d+1 (сбал.)', icon: 'spiked-mace', cat: 'Оружие' }],
     }));
   };
 
@@ -492,6 +495,33 @@ const GearPage = ({
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
             «Ручку приделай. Бога не испорть». В бою — булава, на привале — вынул Серого и гадай.
           </p>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: '8px 10px',
+            borderRadius: 'var(--r-1)',
+            background: 'var(--surface)',
+            border: '1px solid var(--rule)',
+          }}>
+            <span style={{ fontSize: 13, color: 'var(--fg)', lineHeight: 1.35 }}>
+              {greyAway
+                ? 'Сейчас: пустое (Серый не в руках)'
+                : holderAssembled
+                  ? 'Сейчас: в сборе (3d+3, 9Н)'
+                  : 'Сейчас: расстёгнуто (пустое 3d+1, Серый на руках)'}
+            </span>
+            <Btn
+              variant="sec"
+              size="sm"
+              disabled={greyAway}
+              onClick={() => patch({ holderAssembled: !holderAssembled })}
+              style={{ flex: 'none' }}
+            >
+              {holderAssembled ? 'Расстегнуть' : 'Застегнуть'}
+            </Btn>
+          </div>
           {!hasHolder && (
             <Btn variant="ghost" size="sm" onClick={addHolder} style={{ width: '100%' }}>
               <Icon name="plus" size={15} /> Добавить в снаряжение

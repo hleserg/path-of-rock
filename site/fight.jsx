@@ -137,16 +137,40 @@ const FightPage = ({ char, state, patch, roll, rollAttack, pin, onTogglePin, hig
   const setFp = (v) => patch({ fp: window.clamp(v, -char.fpMax, char.fpMax) });
   const st = hpStatus(state.hp, char.hpMax);
 
+  const greyAway = Boolean(state.thrown || (state.conds && state.conds.lost));
+  const holderAssembled = !greyAway && state.holderAssembled !== false;
+
+  const setHolderState = (assembled) => {
+    if (assembled && greyAway) return;
+    patch({ holderAssembled: Boolean(assembled) });
+    setAtkOut((prev) => (prev && prev.needUnlatch ? null : prev));
+  };
+
+  const resolveAttack = (rawAtk) => {
+    if (rawAtk.isHolderWeapon && !holderAssembled && rawAtk.emptyProfile) {
+      return { ...rawAtk, ...rawAtk.emptyProfile, name: rawAtk.emptyName || rawAtk.name };
+    }
+    if (rawAtk.isHolderWeapon && holderAssembled) {
+      return { ...rawAtk, name: rawAtk.assembledName || rawAtk.name };
+    }
+    return rawAtk;
+  };
+
   const [atkOut, setAtkOut] = React.useState(null);
-  const doAttack = (atk) => {
+  const doAttack = (rawAtk) => {
     if (state.conds && state.conds.lost) {
       setAtkOut({ blocked: true, nonce: Date.now() });
       return;
     }
+    if (rawAtk.requiresLooseGrey && holderAssembled) {
+      setAtkOut({ needUnlatch: true, atkName: rawAtk.name, nonce: Date.now() });
+      return;
+    }
+    const atk = resolveAttack(rawAtk);
     if (typeof rollAttack === 'function') {
       rollAttack(atk, ({ hit, dmg }) => {
         setAtkOut({ atk, hit, dmg, nonce: Date.now() });
-        if (atk.isThrow) patch({ thrown: true });
+        if (atk.isThrow) patch({ thrown: true, holderAssembled: false });
       });
       return;
     }
@@ -156,10 +180,16 @@ const FightPage = ({ char, state, patch, roll, rollAttack, pin, onTogglePin, hig
       dmg = window.rollDamage(atk.dn, atk.dm);
     }
     setAtkOut({ atk, hit, dmg, nonce: Date.now() });
-    if (atk.isThrow) patch({ thrown: true });
+    if (atk.isThrow) patch({ thrown: true, holderAssembled: false });
   };
 
-  const toggleCond = (k) => patch((s) => ({ conds: { ...s.conds, [k]: !s.conds[k] } }));
+  const toggleCond = (k) => patch((s) => {
+    const turningLostOn = k === 'lost' && !(s.conds && s.conds.lost);
+    return {
+      conds: { ...s.conds, [k]: !(s.conds && s.conds[k]) },
+      ...(turningLostOn ? { holderAssembled: false } : null),
+    };
+  });
   const isDefensePinned = Boolean(pin && pin.type === 'defense' && pin.id === window.StoreCore.DEFENSE_PIN_ID);
 
   return (
@@ -226,11 +256,70 @@ const FightPage = ({ char, state, patch, roll, rollAttack, pin, onTogglePin, hig
 
       {/* 3. Атаки (кнопка атаки и кнопка «Придавить камнем» — отдельные соседние кнопки) */}
       <Section title="Бить и метать">
+        {/* Переключатель состояния «Держала Серого» */}
+        <div style={{
+          marginBottom: 12,
+          padding: '10px 12px',
+          borderRadius: 'var(--r-2)',
+          background: 'var(--surface)',
+          border: '1px solid var(--rule)',
+        }}>
+          <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--fg-muted)', marginBottom: 8 }}>
+            Держало Серого
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <button
+              type="button"
+              disabled={greyAway}
+              aria-pressed={holderAssembled}
+              onClick={() => setHolderState(true)}
+              style={{
+                padding: '8px 10px',
+                borderRadius: 'var(--r-1)',
+                border: holderAssembled ? '1px solid var(--fg)' : '1px solid var(--rule)',
+                background: holderAssembled ? 'var(--surface-hi)' : 'var(--bg)',
+                color: greyAway ? 'var(--fg-faint)' : 'var(--fg)',
+                fontSize: 13.5,
+                fontWeight: holderAssembled ? 600 : 400,
+                cursor: greyAway ? 'not-allowed' : 'pointer',
+              }}
+            >
+              Застёгнуто · 3d+3
+            </button>
+            <button
+              type="button"
+              aria-pressed={!holderAssembled}
+              onClick={() => setHolderState(false)}
+              style={{
+                padding: '8px 10px',
+                borderRadius: 'var(--r-1)',
+                border: !holderAssembled ? '1px solid var(--fg)' : '1px solid var(--rule)',
+                background: !holderAssembled ? 'var(--surface-hi)' : 'var(--bg)',
+                color: 'var(--fg)',
+                fontSize: 13.5,
+                fontWeight: !holderAssembled ? 600 : 400,
+                cursor: 'pointer',
+              }}
+            >
+              Расстёгнуто · 3d+1
+            </button>
+          </div>
+          <div style={{ fontSize: 12.5, color: 'var(--fg-muted)', marginTop: 7, lineHeight: 1.4 }}>
+            {greyAway
+              ? 'Серый не в руках — оправа пуста.'
+              : holderAssembled
+                ? 'Серый внутри оправы: удар 3d+3 (9Н), но для гадания и метания нужно расстегнуть.'
+                : 'Серый на руках: можно гадать, бить и метать камнем; пустая оправа бьёт 3d+1 (сбалансир., парир. 9).'}
+          </div>
+        </div>
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {char.attacks.map((a) => {
+          {char.attacks.map((rawAtk) => {
+            const a = resolveAttack(rawAtk);
             const domId = 'pin-attack-' + a.id;
             const isPinned = Boolean(pin && pin.type === 'attack' && pin.id === a.id);
             const isHighlighted = highlightDomId === domId;
+            const lockedByHolder = Boolean(rawAtk.requiresLooseGrey && holderAssembled);
             return (
               <div
                 key={a.id}
@@ -248,11 +337,12 @@ const FightPage = ({ char, state, patch, roll, rollAttack, pin, onTogglePin, hig
                   borderRadius: 'var(--r-2)',
                   background: 'var(--surface)',
                   border: '1px solid var(--rule)',
+                  opacity: lockedByHolder ? 0.68 : 1,
                 }}
               >
                 <button
                   type="button"
-                  onClick={() => doAttack(a)}
+                  onClick={() => doAttack(rawAtk)}
                   style={{
                     flex: 1,
                     minWidth: 0,
@@ -274,7 +364,9 @@ const FightPage = ({ char, state, patch, roll, rollAttack, pin, onTogglePin, hig
                       {a.name}
                     </span>
                     <span className="t-num" style={{ display: 'block', fontSize: 13, color: 'var(--fg-muted)', lineHeight: 1.4, marginTop: 2 }}>
-                      {a.skill} {a.target} · {a.dmg} · {a.tip}
+                      {lockedByHolder
+                        ? 'Серый в держале · расстегни, чтобы использовать'
+                        : `${a.skill} ${a.target} · ${a.dmg} · ${a.tip}`}
                     </span>
                   </span>
                   <Icon name="dice" size={19} color="var(--fg-muted)" />
@@ -292,6 +384,28 @@ const FightPage = ({ char, state, patch, roll, rollAttack, pin, onTogglePin, hig
             );
           })}
         </div>
+
+        {atkOut && atkOut.needUnlatch && (
+          <div style={{
+            marginTop: 12,
+            padding: '12px 14px',
+            borderRadius: 'var(--r-2)',
+            background: 'var(--warn-bg)',
+            border: '1px solid var(--warn-ring)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}>
+            <div style={{ fontSize: 14, color: 'var(--fg)', lineHeight: 1.45 }}>
+              «{atkOut.atkName}» недоступно — Серый сейчас застёгнут в держале.
+            </div>
+            <div>
+              <Btn variant="sec" size="sm" onClick={() => setHolderState(false)}>
+                Расстегнуть держало
+              </Btn>
+            </div>
+          </div>
+        )}
 
         {atkOut && atkOut.blocked && (
           <div style={{
@@ -350,14 +464,19 @@ const FightPage = ({ char, state, patch, roll, rollAttack, pin, onTogglePin, hig
       >
         <div className="grid-defense">
           {[
-            ['Уворот', 9, 'Уворот'],
-            ['Парир. кулак', 9, 'Парирование кулаком'],
-            ['Парир. булава', 9, 'Парирование булавой'],
-          ].map(([k, v, full]) => (
+            ['Уворот', '9', 9, 'Уворот'],
+            ['Парир. кулак', '9', 9, 'Парирование кулаком'],
+            [
+              'Парир. держало',
+              holderAssembled ? '9Н' : '9',
+              9,
+              holderAssembled ? 'Парирование Держалом (в сборе, 9Н)' : 'Парирование пустым Держалом (сбалансир.)',
+            ],
+          ].map(([k, disp, targetNum, full]) => (
             <button
               key={k}
               type="button"
-              onClick={() => roll('Защита · ' + full, v)}
+              onClick={() => roll('Защита · ' + full, targetNum)}
               style={{
                 background: 'var(--surface)',
                 border: '1px solid var(--rule)',
@@ -372,7 +491,7 @@ const FightPage = ({ char, state, patch, roll, rollAttack, pin, onTogglePin, hig
               }}
             >
               <span style={{ fontSize: 12, color: 'var(--fg-muted)', lineHeight: 1.2 }}>{k}</span>
-              <span className="t-num" style={{ fontSize: 26, fontWeight: 700, color: 'var(--fg)', lineHeight: 1 }}>{v}</span>
+              <span className="t-num" style={{ fontSize: 26, fontWeight: 700, color: 'var(--fg)', lineHeight: 1 }}>{disp}</span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--fg-faint)' }}>
                 <Icon name="dice" size={12} /> бросок
               </span>

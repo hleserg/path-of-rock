@@ -246,3 +246,28 @@ test('partial chronicle section or duplicate IDs within same type reject entire 
     }, current, globalThis.CHAR);
   }, /Недопустимый тип цели/);
 });
+
+test('holderAssembled defaults to true, persists across storage, and stays backwards-compatible on import', () => {
+  const storage = makeMemoryStorage();
+  const initial = StoreCore.loadFromStorage(storage, globalThis.CHAR);
+  assert.equal(initial.state.holderAssembled, true);
+
+  StoreCore.commitToStorage(storage, { ...initial.state, holderAssembled: false }, { char: globalThis.CHAR });
+  const reloaded = StoreCore.loadFromStorage(storage, globalThis.CHAR);
+  assert.equal(reloaded.state.holderAssembled, false);
+
+  const exported = StoreCore.buildExportPayload(reloaded.state);
+  assert.equal(exported.state.holderAssembled, false);
+  const restored = StoreCore.buildImportCandidate(exported, initial.state, globalThis.CHAR);
+  assert.equal(restored.holderAssembled, false);
+
+  // Old v2 export without holderAssembled still imports with default true
+  const legacyV2 = { _app: 'kaban-sheet', _v: 2, state: { hp: 18, fp: 12 }, chronicle: { entries: [], promises: [], pin: null } };
+  const fromLegacy = StoreCore.buildImportCandidate(legacyV2, initial.state, globalThis.CHAR);
+  assert.equal(fromLegacy.holderAssembled, true);
+
+  // Invalid type rejected
+  assert.throws(() => {
+    StoreCore.buildImportCandidate({ _app: 'kaban-sheet', _v: 2, state: { hp: 18, holderAssembled: 'yes' }, chronicle: { entries: [], promises: [], pin: null } }, initial.state, globalThis.CHAR);
+  }, /holderAssembled/);
+});
