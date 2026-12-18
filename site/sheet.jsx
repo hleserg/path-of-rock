@@ -207,6 +207,9 @@ const GearPage = ({
   const [openRows, setOpenRows] = React.useState({});
   const [itemThumbs, setItemThumbs] = React.useState({});
   const [fishingOpen, setFishingOpen] = React.useState(false);
+  const [holderModalOpen, setHolderModalOpen] = React.useState(false);
+  const [petModalOpen, setPetModalOpen] = React.useState(false);
+  const [petCopied, setPetCopied] = React.useState(false);
 
   React.useEffect(() => {
     let alive = true;
@@ -243,7 +246,19 @@ const GearPage = ({
   const addFishingRod = () => {
     if (hasFishingRod) return;
     patch((s) => ({
-      inv: [...s.inv, { name: 'Удочка', note: 'для тихой рыбалки у пустошных луж', icon: 'fishing', cat: 'Прочее' }],
+      inv: [...s.inv, { name: 'Удочка', note: 'кривая ветка, пеньковая бечёвка, костяной крючок', icon: 'fishing', cat: 'Прочее' }],
+    }));
+  };
+
+  const hasHolder = React.useMemo(
+    () => (state.inv || []).some((it) => /держал/i.test((it && it.name) || '')),
+    [state.inv]
+  );
+
+  const addHolder = () => {
+    if (hasHolder) return;
+    patch((s) => ({
+      inv: [...s.inv, { name: 'Держало Серого', note: 'съёмная кованая оправа-булава под Серого · камень вынимается для гадания', icon: 'spiked-mace', cat: 'Оружие' }],
     }));
   };
 
@@ -457,6 +472,62 @@ const GearPage = ({
       </Section>
 
       <Section
+        title="Держало Серого"
+        subtitle="Съёмная кованая оправа — булава из Серого. Камень целый, легко вынуть для гадания."
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <button
+            type="button"
+            className="art-thumb-btn"
+            onClick={() => setHolderModalOpen(true)}
+            aria-label="Открыть картинку «Держало Серого» крупно"
+          >
+            <img
+              src="assets/seriy-holder-concept.png"
+              alt="Держало Серого: в сборе и открытое для гадания"
+              className="art-thumb-img"
+              style={{ maxHeight: 200 }}
+            />
+          </button>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
+            «Ручку приделай. Бога не испорть». В бою — булава, на привале — вынул Серого и гадай.
+          </p>
+          {!hasHolder && (
+            <Btn variant="ghost" size="sm" onClick={addHolder} style={{ width: '100%' }}>
+              <Icon name="plus" size={15} /> Добавить в снаряжение
+            </Btn>
+          )}
+        </div>
+      </Section>
+
+      <Modal open={holderModalOpen} title="Держало Серого" onClose={() => setHolderModalOpen(false)}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{
+            borderRadius: 'var(--r-2)',
+            overflow: 'hidden',
+            border: '1px solid var(--rule)',
+            background: 'var(--bg)',
+          }}>
+            <img
+              src="assets/seriy-holder-concept.png"
+              alt="Держало Серого: в сборе и открытое для гадания"
+              style={{ display: 'block', width: '100%', height: 'auto', maxHeight: '62dvh', objectFit: 'contain' }}
+            />
+          </div>
+          {window.GM_PROPOSALS && window.GM_PROPOSALS.holderConcept && (
+            <React.Fragment>
+              <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--fg)' }}>
+                {window.GM_PROPOSALS.holderConcept.motto}
+              </div>
+              <p style={{ margin: 0, fontSize: 14, color: 'var(--fg-muted)', lineHeight: 1.5 }}>
+                {window.GM_PROPOSALS.holderConcept.description}
+              </p>
+            </React.Fragment>
+          )}
+        </div>
+      </Modal>
+
+      <Section
         title="Рыбалка у воды"
         subtitle="Тихая мини-игра на один палец, пока ходят другие."
       >
@@ -505,6 +576,75 @@ const GearPage = ({
           }}
         />
       )}
+
+      <Section
+        title="Идея для мастера: Пушистый камень"
+        subtitle="Не утверждено · на механику не влияет. Карманный «звёздный» грызун для отыгрыша."
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <button
+            type="button"
+            className="art-thumb-btn"
+            onClick={() => { setPetCopied(false); setPetModalOpen(true); }}
+            aria-label="Открыть концепт питомца для мастера"
+          >
+            <img
+              src="assets/pet-concept.jpg"
+              alt="Пушистый камень: крошечный серый четырёхглазый грызун с сухарём рядом с Серым"
+              className="art-thumb-img"
+              style={{ maxHeight: 190 }}
+            />
+          </button>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
+            Миниатюрный потомок древних роющих тварей, пришедших со звёзд. Кабан решил, что это младший брат Серого, который оброс мехом.
+          </p>
+        </div>
+      </Section>
+
+      <Modal open={petModalOpen} title="Предложение мастеру: питомец" onClose={() => setPetModalOpen(false)}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{
+            borderRadius: 'var(--r-2)',
+            overflow: 'hidden',
+            border: '1px solid var(--rule)',
+            background: 'var(--bg)',
+          }}>
+            <img
+              src="assets/pet-concept.jpg"
+              alt="Пушистый камень рядом с Серым"
+              style={{ display: 'block', width: '100%', height: 'auto', maxHeight: '46dvh', objectFit: 'contain' }}
+            />
+          </div>
+          <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--fg)' }}>
+            Пепельный пылегрыз (Кабан зовёт его «Пушистый камень» или «Булыжик»)
+          </div>
+          <div style={{ fontSize: 13.5, color: 'var(--fg-muted)', lineHeight: 1.5, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <p style={{ margin: 0 }}>
+              <strong style={{ color: 'var(--fg)' }}>Откуда в мире:</strong> в лоре Умирающей Земли полно измельчавших и мутировавших потомков древних существ, пришедших из иных миров. Это крошечный (с два кулака) потомок когда-то гигантских «звёздных» роющих зверей. Сам себя он искренне считает огромным и грозным.
+            </p>
+            <p style={{ margin: 0 }}>
+              <strong style={{ color: 'var(--fg)' }}>Как встретились:</strong> Кабан закинул удочку в мутный затон и вытащил старый дырявый мешок / кусок коры, а оттуда вывалился мокрый серый комок с четырьмя глазками-бусинками. Ухватился за палец, откусил сухарь, увидел Серого, уважительно чихнул и полез в нагрудный мешочек.
+            </p>
+            <p style={{ margin: 0 }}>
+              <strong style={{ color: 'var(--fg)' }}>Честный баланс (GURPS 4e):</strong> ноль боевой силы и ноль имбы (0–1 очко как питомец-талисман или просто Причуда [−1]). В бою прячется за пазухой. Польза чисто ролевая и на твоё усмотрение — например, пищит и лезет в карман перед камнепадом или чужой жутью (а может, просто просит сухарь).
+            </p>
+          </div>
+          <Btn
+            variant="prim"
+            size="sm"
+            onClick={() => {
+              const pitch = 'Слушай, есть ролевая идея для Кабана (вообще без имбы и без бонусов в бою, чисто для атмосферы и комедии — 0 очков или причуда). По лору мира у нас же есть существа из иных миров. Пусть Кабан на привале выудит из затона старый мешок, а там — крошечный, с ладонь, пухлый серый четырёхглазый грызун, «миниатюрный потомок гигантского звёздного хомяка». В темноте он похож на камень, поэтому Кабан решит, что это младший брат Серого, который оброс мехом. В драке он ноль — прячется за пазухой, на механику не влияет, просто таскает в щеках сухари и гладкие камешки (а ты как мастер можешь иногда использовать его писк как наводку или просто шутку). Как тебе?';
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(pitch).then(() => setPetCopied(true)).catch(() => {});
+              }
+            }}
+            style={{ width: '100%' }}
+          >
+            <Icon name={petCopied ? 'check' : 'share'} size={15} />
+            <span>{petCopied ? 'Текст скопирован!' : 'Скопировать текст для мастера'}</span>
+          </Btn>
+        </div>
+      </Modal>
 
       <Section
         title="Приношения Серому"

@@ -2,7 +2,7 @@
    Строго относительные пути (./) для работы и на Cloud Run, и на GitHub Pages.
    /api/* всегда идёт только в сеть (без кэширования). */
 
-const CACHE_NAME = 'kaban-shell-v1';
+const CACHE_NAME = 'kaban-shell-v5';
 
 const PRECACHE_URLS = [
   './',
@@ -42,6 +42,8 @@ const PRECACHE_URLS = [
   './assets/stone-roll.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
+  './assets/fishing-pond-bg.jpg',
+  './assets/pet-concept.jpg',
 ];
 
 self.addEventListener('install', (event) => {

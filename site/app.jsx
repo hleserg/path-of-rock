@@ -346,8 +346,12 @@ const App = () => {
     ),
     word: (
       <window.WordPage
+        state={state}
+        char={char}
         chronicle={chronicle}
         onOpenPromises={openPromisesOnPath}
+        voiceOracleEnabled={voiceOracleEnabled}
+        oraclePinRequired={oraclePinRequired}
         imageGenEnabled={imageGenEnabled}
         openArtStudio={openArtStudio}
         artVersion={artVersion}

@@ -51,14 +51,28 @@ const ChronicleSection = ({
       setEntryThumbs({});
       return;
     }
-    window.ArtStore.listArtByPrefix('entry:', 50).then((records) => {
+    window.ArtStore.listArtByPrefix('entry:', 200).then((records) => {
       if (!alive) return;
+      const groups = window.ArtStore.groupArtVariants(records || []);
       const map = {};
-      (records || []).forEach((rec) => {
-        if (rec && rec.key && rec.blob) {
+      groups.forEach((g) => {
+        const ordered = [];
+        ['scratch', 'grim', '_single'].forEach((st) => {
+          const rec = g.variants[st];
+          if (!rec || !rec.blob) return;
           const u = URL.createObjectURL(rec.blob);
           urls.push(u);
-          map[rec.key] = u;
+          const styleId = st === 'grim' ? 'grim' : 'scratch';
+          ordered.push({
+            key: rec.key,
+            style: styleId,
+            label: styleId === 'grim' ? 'Мрачный кадр' : 'Нацарапано',
+            url: u,
+          });
+        });
+        if (ordered.length > 0) {
+          const latestStyle = (g.latest && window.ArtStore.getArtVariantStyle(g.latest) === 'grim') ? 'grim' : 'scratch';
+          map[g.baseKey] = { thumbs: ordered, latestStyle };
         }
       });
       setEntryThumbs(map);
@@ -294,12 +308,14 @@ const ChronicleSection = ({
             const isExpanded = Boolean(expandedMap[entry.id]);
             const hasInterp = Boolean(entry.interpretation && entry.interpretation.trim());
             const hasTakeaway = Boolean(entry.takeaway && entry.takeaway.trim());
-            const thumbUrl = entryThumbs['entry:' + entry.id] || '';
-            const openEntryArt = () => {
+            const artInfo = entryThumbs['entry:' + entry.id] || { thumbs: [], latestStyle: 'scratch' };
+            const thumbs = artInfo.thumbs;
+            const openEntryArt = (chosenStyle, preferExisting) => {
               if (typeof openArtStudio !== 'function') return;
               openArtStudio({
                 mode: 'chronicle',
-                style: 'scratch',
+                style: chosenStyle || artInfo.latestStyle || 'scratch',
+                preferExistingStyle: Boolean(preferExisting),
                 allowStyleChoice: true,
                 title: 'Нарисовать сцену',
                 subject: entry.fact,
@@ -340,16 +356,32 @@ const ChronicleSection = ({
                   {entry.fact}
                 </p>
 
-                {thumbUrl && (
+                {thumbs.length === 1 && (
                   <button
                     type="button"
                     className="art-thumb-btn"
-                    onClick={openEntryArt}
-                    aria-label="Открыть иллюстрацию к случаю"
+                    onClick={() => openEntryArt(thumbs[0].style, false)}
+                    aria-label={'Открыть иллюстрацию: ' + thumbs[0].label}
                     style={{ marginTop: 10 }}
                   >
-                    <img src={thumbUrl} alt="" className="art-thumb-img" />
+                    <img src={thumbs[0].url} alt="" className="art-thumb-img" />
                   </button>
+                )}
+                {thumbs.length >= 2 && (
+                  <div className="art-thumb-pair">
+                    {thumbs.map((t) => (
+                      <button
+                        key={t.key}
+                        type="button"
+                        className="art-thumb-btn"
+                        onClick={() => openEntryArt(t.style, false)}
+                        aria-label={'Открыть иллюстрацию: ' + t.label}
+                      >
+                        <img src={t.url} alt="" className="art-thumb-img" />
+                        <span className="art-thumb-tag">{t.label}</span>
+                      </button>
+                    ))}
+                  </div>
                 )}
 
                 {/* Раскрываемое толкование «Как понял Кабан» */}
@@ -453,10 +485,10 @@ const ChronicleSection = ({
                     {imageGenEnabled && typeof openArtStudio === 'function' && (
                       <button
                         type="button"
-                        onClick={openEntryArt}
+                        onClick={() => openEntryArt(artInfo.latestStyle, true)}
                         style={cardActionBtn}
                       >
-                        <Icon name="image" size={14} /> {thumbUrl ? 'Картинка' : 'Нарисовать'}
+                        <Icon name="image" size={14} /> {thumbs.length >= 2 ? 'Картинки (' + thumbs.length + ')' : (thumbs.length === 1 ? 'Картинка' : 'Нарисовать')}
                       </button>
                     )}
                     <button

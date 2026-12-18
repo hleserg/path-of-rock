@@ -7,6 +7,76 @@
   const DB_VERSION = 1;
   const STORE_NAME = 'images';
   const ORACLE_PIN_KEY = 'kaban_oracle_pin';
+  const STYLE_SUFFIX_RE = /:(scratch|grim)$/;
+
+  function getBaseArtKey(key) {
+    return String(key || '').replace(STYLE_SUFFIX_RE, '');
+  }
+
+  function getStyledArtKey(baseKey, style, allowStyleChoice) {
+    const base = getBaseArtKey(baseKey);
+    if (!base) return '';
+    if (allowStyleChoice && (style === 'scratch' || style === 'grim')) {
+      return base + ':' + style;
+    }
+    return base;
+  }
+
+  function getArtVariantStyle(record) {
+    if (!record) return '';
+    if (typeof record.key === 'string') {
+      const m = record.key.match(STYLE_SUFFIX_RE);
+      if (m) return m[1];
+    }
+    return (record.meta && typeof record.meta.style === 'string') ? record.meta.style : '';
+  }
+
+  function groupArtVariants(records) {
+    const byBase = new Map();
+    for (const rec of (records || [])) {
+      if (!rec || typeof rec.key !== 'string') continue;
+      const baseKey = getBaseArtKey(rec.key);
+      if (!baseKey) continue;
+      const isSuffixed = STYLE_SUFFIX_RE.test(rec.key);
+      const rawStyle = getArtVariantStyle(rec);
+      const slot = rawStyle || '_single';
+
+      let group = byBase.get(baseKey);
+      if (!group) {
+        group = { baseKey, variants: {}, latest: null, updatedAt: 0 };
+        byBase.set(baseKey, group);
+      }
+
+      const prev = group.variants[slot];
+      if (!prev) {
+        group.variants[slot] = rec;
+      } else {
+        const prevSuffixed = STYLE_SUFFIX_RE.test(prev.key);
+        if (
+          (isSuffixed && !prevSuffixed) ||
+          (isSuffixed === prevSuffixed && (rec.updatedAt || 0) >= (prev.updatedAt || 0))
+        ) {
+          group.variants[slot] = rec;
+        }
+      }
+    }
+
+    for (const group of byBase.values()) {
+      let latest = null;
+      let maxTs = -1;
+      for (const rec of Object.values(group.variants)) {
+        const ts = rec && typeof rec.updatedAt === 'number' ? rec.updatedAt : 0;
+        if (ts >= maxTs) {
+          maxTs = ts;
+          latest = rec;
+        }
+      }
+      group.latest = latest;
+      group.updatedAt = maxTs > 0 ? maxTs : 0;
+    }
+
+    return Array.from(byBase.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
 
   function readOraclePin() {
     try { return (globalScope.localStorage.getItem(ORACLE_PIN_KEY) || '').trim(); } catch (e) { return ''; }
@@ -211,10 +281,14 @@
     return data;
   }
 
-  globalScope.ArtStore = {
+  const api = {
     ORACLE_PIN_KEY,
     readOraclePin,
     saveOraclePin,
+    getBaseArtKey,
+    getStyledArtKey,
+    getArtVariantStyle,
+    groupArtVariants,
     saveArt,
     getArt,
     deleteArt,
@@ -223,4 +297,9 @@
     shareOrDownloadArt,
     requestDraw,
   };
+
+  globalScope.ArtStore = api;
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

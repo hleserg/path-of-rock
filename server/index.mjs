@@ -233,6 +233,13 @@ function getImageGenAiClient() {
   return cachedImageClient;
 }
 
+function getRefImageMime(filename) {
+  const ext = path.extname(String(filename || '')).toLowerCase();
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  if (ext === '.webp') return 'image/webp';
+  return 'image/png';
+}
+
 const refImageCache = new Map();
 function loadRefImageBase64(filename) {
   if (refImageCache.has(filename)) return refImageCache.get(filename);
@@ -406,6 +413,132 @@ async function handleAskGrey(req, res) {
   }
 }
 
+const SAY_MODES = {
+  pep: {
+    label: 'Подбодрить',
+    instruction: 'Скажи 2–3 коротких спокойных предложения, чтобы поддержать отряд перед боем или на тяжёлом привале. Никакого пафоса, без криков «Вперёд!» и без шаблонов. Просто тёплая, чуть нелепая, но искренняя уверенность простого большого человека, которому не всё равно на своих.',
+  },
+  intimidate: {
+    label: 'Припугнуть',
+    instruction: 'У Кабана Запугивание 13. Припугни собеседника (врага, бандита, хама) в 2–3 коротких предложениях — предельно спокойно, почти вежливо, с каменным лицом и без театрального рычания. Угроза страшна именно потому, что Кабан говорит так, будто объясняет, как забить гвоздь.',
+  },
+  excuse: {
+    label: 'Отмазаться',
+    instruction: 'У Кабана недостаток Правдивость — он физически НЕ умеет врать. Попытайся объяснить/замять неловкую ситуацию в 2–3 коротких предложениях: говори чистую правду максимально прямо и наивно, отчего «оправдание» звучит только смешнее и честнее.',
+  },
+  explain: {
+    label: 'Объяснить чужое',
+    instruction: 'Объясни заданное понятие, предмет или событие в 2–3 коротких предложениях через простую, буквальную, «каменную» логику человека из Серых земель, который не умеет читать и писать. Не изображай глупого клоуна — рассуждай абсолютно серьёзно и чуть-чуть неожиданно.',
+  },
+  nickname: {
+    label: 'Придумать прозвище',
+    instruction: 'Кабан не запоминает чужие имена, поэтому даёт простые прозвища вроде «Воин», «Жрица», «Колдунья». Придумай короткое, меткое, смешное прозвище (1–2 слова) для описанного человека, твари или места и в 1–2 предложениях серьёзно объясни, почему теперь будешь звать его именно так.',
+  },
+};
+
+async function handleKabanSay(req, res) {
+  const client = getGenAiClient();
+  if (!client) {
+    return sendJson(res, 503, { ok: false, error: 'Генерация реплик не настроена (нет ключа Gemini).' });
+  }
+
+  const rl = checkRateLimit(getClientIp(req));
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec || 60));
+    return sendJson(res, 429, { ok: false, error: 'Слишком много запросов подряд. Подожди немного.' });
+  }
+
+  if (!verifyOraclePin(req)) {
+    return sendJson(res, 401, { ok: false, authRequired: true, error: 'Неверный или пустой пин-код.' });
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req, 64_000);
+  } catch (err) {
+    return sendJson(res, err.status || 400, { ok: false, error: err.message || 'Ошибка чтения запроса.' });
+  }
+
+  const modeKey = typeof body.mode === 'string' && SAY_MODES[body.mode] ? body.mode : 'pep';
+  const modeCfg = SAY_MODES[modeKey];
+  const topic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 260) : '';
+  const avoid = Array.isArray(body.avoid) ? body.avoid.filter((x) => typeof x === 'string' && x.trim()).slice(-3) : [];
+
+  const parts = [
+    `=== ЗАДАЧА: ${modeCfg.label.toUpperCase()} ===`,
+    modeCfg.instruction,
+    '',
+    'ПРАВИЛА СТИЛЯ (СТРОГО):',
+    '- Сухой, мёртво-серьёзный юмор: Кабан НЕ кривляется, НЕ строит из себя шута, НЕ повторяет клише вроде «Серый сказал», «Вперёд за камнем!», «гы-гы».',
+    '- Обычная живая русская речь, 2–3 коротких предложения (до 280 символов), чтобы приятно было прочитать вслух за столом.',
+    '- Без звёздочек, без ремарок в скобках, без кавычек вокруг всего ответа, без длинного тире и без точки с запятой.',
+    '- Не начинай с «Слушайте» или «Ну вот» и не ставь восклицательный знак в каждом предложении.',
+    '- Если упоминаешь спутников, зови их по-кабаньи: Воин, Жрица, Колдунья.',
+  ];
+  if (topic) {
+    parts.push('', `Ситуация / про кого: «${topic}»`);
+  } else {
+    parts.push('', 'Конкретная ситуация не задана — опирайся на текущее состояние отряда, дорогу по Серым землям и характер Кабана.');
+  }
+  if (avoid.length > 0) {
+    parts.push('', 'НЕ повторяй эти недавние варианты и их шутки:');
+    avoid.forEach((a) => parts.push(`- ${a.slice(0, 200)}`));
+  }
+
+  if (body.liveState && typeof body.liveState === 'object') {
+    const ls = body.liveState;
+    const ctxBits = [];
+    if (typeof ls.hp === 'number' && typeof ls.hpMax === 'number' && ls.hp < ls.hpMax) {
+      ctxBits.push(`Кабан ранен: ОЖ ${ls.hp}/${ls.hpMax}`);
+    }
+    if (Array.isArray(ls.activeConds) && ls.activeConds.length > 0) {
+      ctxBits.push(`Состояния: ${ls.activeConds.join(', ')}`);
+    }
+    if (ls.activePromise && ls.activePromise.text) {
+      ctxBits.push(`Активное обещание: «${ls.activePromise.text}»`);
+    }
+    if (ctxBits.length > 0) {
+      parts.push('', `Контекст сейчас: ${ctxBits.join('. ')}.`);
+    }
+  }
+
+  parts.push('', 'Верни только саму реплику Кабана от первого лица, без пояснений и вступлений.');
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  try {
+    const interaction = await client.interactions.create(
+      {
+        model: MODEL_ID,
+        store: false,
+        system_instruction: SYSTEM_INSTRUCTION,
+        input: parts.join('\n'),
+        generation_config: {
+          thinking_level: 'low',
+          max_output_tokens: 1024,
+          temperature: 1.0,
+        },
+      },
+      { signal: controller.signal }
+    );
+    const raw = (interaction && interaction.output_text) ? String(interaction.output_text).trim() : '';
+    const line = raw.replace(/^["«]+|["»]+$/g, '').trim();
+    if (!line) {
+      return sendJson(res, 502, { ok: false, error: 'Кабан промолчал. Попробуй ещё раз.' });
+    }
+    return sendJson(res, 200, { ok: true, mode: modeKey, line, model: MODEL_ID });
+  } catch (err) {
+    const isAbort = err && (err.name === 'AbortError' || String(err.message || '').includes('abort'));
+    console.error('[kaban-say] Gemini error:', err?.status || err?.name || 'Error', err?.message || '');
+    return sendJson(res, isAbort ? 504 : 502, {
+      ok: false,
+      error: isAbort ? 'Слишком долгий ответ. Попробуй ещё раз.' : 'Не удалось придумать реплику.',
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 const ALLOWED_ASPECT_RATIOS = new Set(['1:1', '4:3', '3:4', '16:9']);
 
 async function handleDraw(req, res) {
@@ -483,10 +616,10 @@ async function handleDraw(req, res) {
 
   const prompt = buildDrawPrompt({ mode, style, subject, extra });
   const inputBlocks = [];
-  for (const refFile of getReferenceFiles(style)) {
+  for (const refFile of getReferenceFiles(style, `${subject} ${extra}`.trim())) {
     const b64 = loadRefImageBase64(refFile);
     if (b64) {
-      inputBlocks.push({ type: 'image', data: b64, mime_type: 'image/png' });
+      inputBlocks.push({ type: 'image', data: b64, mime_type: getRefImageMime(refFile) });
     }
   }
   inputBlocks.push({ type: 'text', text: prompt });
@@ -638,6 +771,7 @@ export function createAppServer() {
       return sendJson(res, 200, {
         voiceOracle: Boolean(process.env.GEMINI_API_KEY),
         imageGen: Boolean(process.env.GEMINI_API_KEY),
+        kabanSay: Boolean(process.env.GEMINI_API_KEY),
         pinRequired: Boolean((process.env.ORACLE_PIN || '').trim()),
         model: MODEL_ID,
         imageModel: IMAGE_MODEL_ID,
@@ -646,6 +780,10 @@ export function createAppServer() {
 
     if (pathname === '/api/ask-grey' && req.method === 'POST') {
       return handleAskGrey(req, res);
+    }
+
+    if (pathname === '/api/kaban-say' && req.method === 'POST') {
+      return handleKabanSay(req, res);
     }
 
     if (pathname === '/api/draw' && req.method === 'POST') {

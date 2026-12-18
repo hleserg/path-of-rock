@@ -1,5 +1,5 @@
-/* lore.jsx — вкладки «Путь» (догмы, свитки, ниже Житие и Держу слово)
-   и «Слово» (виджет активного обещания, проповеди, болтовня, фразы). */
+/* lore.jsx — вкладки «Путь» (догмы, свитки, Житие и Держу слово)
+   и «Слово» (живые реплики Кабана через Gemini, «Зарисовать момент» и «Фразы в карман»). */
 
 const PathPage = ({
   char,
@@ -110,7 +110,6 @@ const PathPage = ({
         </div>
       </Section>
 
-      {/* Новые разделы ниже существующих догм и истории */}
       <window.ChronicleSection
         chronicle={chronicle}
         patchChronicle={patchChronicle}
@@ -139,31 +138,34 @@ const PathPage = ({
   );
 };
 
+const KABAN_SAY_MODES = [
+  { id: 'pep', label: 'Подбодрить', placeholder: 'Например: Воин устал, лезем в сырой склеп…' },
+  { id: 'intimidate', label: 'Припугнуть', placeholder: 'Например: стражник не пускает в ворота…' },
+  { id: 'excuse', label: 'Отмазаться', placeholder: 'Например: сломал стол в трактире случайно…' },
+  { id: 'explain', label: 'Объяснить чужое', placeholder: 'Например: налоги, магия, любовь, зеркало…' },
+  { id: 'nickname', label: 'Дать прозвище', placeholder: 'Например: тощий купец с кривым глазом…' },
+];
+
 const WordPage = ({
+  state,
+  char,
   chronicle,
   onOpenPromises,
+  voiceOracleEnabled = false,
+  oraclePinRequired = false,
   imageGenEnabled = false,
   openArtStudio,
   artVersion = 0,
 }) => {
-  const S = window.SERMON;
-  const pick = (a) => a[Math.floor(Math.random() * a.length)];
-  const make = () => {
-    const parts = [pick(S.openers), pick(S.dogmas)];
-    if (Math.random() < 0.7) parts.push(pick(S.observations));
-    parts.push(pick(S.closers));
-    return parts.join(' ');
-  };
-  const [sermon, setSermon] = React.useState(null);
-  const izrech = () => { setSermon(make()); };
-
-  const [talk, setTalk] = React.useState(null);
-  const sayTalk = () => {
-    const pool = window.STONE_TALK;
-    let line;
-    do { line = pick(pool); } while (pool.length > 1 && line === talk);
-    setTalk(line);
-  };
+  const [sayMode, setSayMode] = React.useState('pep');
+  const [topic, setTopic] = React.useState('');
+  const [sayLine, setSayLine] = React.useState('');
+  const [sayBusy, setSayBusy] = React.useState(false);
+  const [sayError, setSayError] = React.useState('');
+  const [sayHistory, setSayHistory] = React.useState([]);
+  const [needPin, setNeedPin] = React.useState(false);
+  const [pinDraft, setPinDraft] = React.useState('');
+  const busyRef = React.useRef(false);
 
   const [recentScenes, setRecentScenes] = React.useState([]);
   React.useEffect(() => {
@@ -173,20 +175,30 @@ const WordPage = ({
     }
     let alive = true;
     const urls = [];
-    window.ArtStore.listArtByPrefix('scene:', 4).then((records) => {
+    window.ArtStore.listArtByPrefix('scene:', 40).then((records) => {
       if (!alive) return;
-      const items = (records || [])
-        .filter((rec) => rec && rec.key && rec.blob)
-        .map((rec) => {
-          const url = URL.createObjectURL(rec.blob);
-          urls.push(url);
-          return {
-            key: rec.key,
-            url,
-            style: (rec.meta && rec.meta.style) || 'grim',
-            subject: (rec.meta && rec.meta.subject) || '',
-          };
+      const groups = window.ArtStore.groupArtVariants(records || []);
+      const flat = [];
+      groups.forEach((g) => {
+        Object.keys(g.variants).forEach((slot) => {
+          const rec = g.variants[slot];
+          if (!rec || !rec.blob) return;
+          flat.push({ baseKey: g.baseKey, rec, slot });
         });
+      });
+      flat.sort((a, b) => (b.rec.updatedAt || 0) - (a.rec.updatedAt || 0));
+      const items = flat.slice(0, 8).map(({ baseKey, rec, slot }) => {
+        const url = URL.createObjectURL(rec.blob);
+        urls.push(url);
+        const styleId = slot === 'scratch' ? 'scratch' : 'grim';
+        return {
+          key: rec.key,
+          baseKey,
+          url,
+          style: styleId,
+          subject: (rec.meta && rec.meta.subject) || '',
+        };
+      });
       setRecentScenes(items);
     }).catch(() => {
       if (alive) setRecentScenes([]);
@@ -197,6 +209,78 @@ const WordPage = ({
     };
   }, [imageGenEnabled, artVersion]);
 
+  const currentModeObj = KABAN_SAY_MODES.find((m) => m.id === sayMode) || KABAN_SAY_MODES[0];
+
+  const generateSay = async (pinOverride) => {
+    if (busyRef.current) return;
+    const storedPin = pinOverride || (window.ArtStore && window.ArtStore.readOraclePin ? window.ArtStore.readOraclePin() : '');
+    if (oraclePinRequired && !storedPin) {
+      setNeedPin(true);
+      setSayError('');
+      return;
+    }
+
+    busyRef.current = true;
+    setSayBusy(true);
+    setSayError('');
+    setNeedPin(false);
+
+    const openPromises = ((chronicle && chronicle.promises) || []).filter((p) => p.status === 'open');
+    const condLabels = { reel: 'Шатается', stun: 'Оглушён', prone: 'Лежит', lost: 'Серый потерян' };
+    const activeConds = [];
+    if (state && state.conds) {
+      Object.keys(condLabels).forEach((k) => { if (state.conds[k]) activeConds.push(condLabels[k]); });
+    }
+    if (state && state.thrown) activeConds.push('Серый брошен во врага');
+
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (storedPin) headers['X-Oracle-Pin'] = storedPin;
+      const resp = await fetch('api/kaban-say', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          mode: sayMode,
+          topic: topic.trim(),
+          avoid: sayHistory.slice(-3),
+          liveState: {
+            hp: state ? state.hp : (char ? char.hp : 20),
+            hpMax: char ? char.hpMax : 20,
+            activeConds,
+            activePromise: openPromises[0] ? { text: openPromises[0].text } : null,
+          },
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.status === 401 || (data && data.authRequired)) {
+        if (window.ArtStore && window.ArtStore.saveOraclePin) window.ArtStore.saveOraclePin('');
+        setNeedPin(true);
+        setSayError('Нужен верный пин-код.');
+        return;
+      }
+      if (!resp.ok || !data || !data.ok || !data.line) {
+        throw new Error((data && data.error) || 'Не удалось придумать реплику.');
+      }
+      setSayLine(data.line);
+      setSayHistory((prev) => [...prev.slice(-4), data.line]);
+    } catch (err) {
+      setSayError((err && err.message) || 'Связь моргнула — попробуй ещё раз.');
+    } finally {
+      busyRef.current = false;
+      setSayBusy(false);
+    }
+  };
+
+  const confirmPin = (e) => {
+    e.preventDefault();
+    const cleaned = pinDraft.trim();
+    if (!cleaned) return;
+    if (window.ArtStore && window.ArtStore.saveOraclePin) window.ArtStore.saveOraclePin(cleaned);
+    setPinDraft('');
+    setNeedPin(false);
+    generateSay(cleaned);
+  };
+
   return (
     <React.Fragment>
       <h1 className="page-title">Слово</h1>
@@ -204,32 +288,147 @@ const WordPage = ({
       {/* Самое раннее активное обещание («Помню») — не занимает места, если таких нет */}
       <window.ActivePromiseWidget chronicle={chronicle} onOpenPromises={onOpenPromises} />
 
-      <Section
-        title="Толкнуть речь"
-        subtitle="Надо подбодрить отряд перед боем или успокоить народ? Кабан выдаст топорную мотивационную речь — читай громко и с напором."
-        style={{ borderTop: 0, paddingTop: 10 }}
-      >
-        <div style={{
-          minHeight: 88,
-          padding: '16px',
-          borderRadius: 'var(--r-2)',
-          background: 'var(--surface)',
-          border: '1px solid var(--rule)',
-          fontSize: 16,
-          lineHeight: 1.6,
-          color: sermon ? 'var(--fg)' : 'var(--fg-faint)',
-        }}>
-          {sermon || 'Тут появится речь Кабана…'}
-        </div>
-        <Btn variant="prim" onClick={izrech} style={{ width: '100%', marginTop: 12 }}>
-          Толкнуть речь
-        </Btn>
-      </Section>
+      {voiceOracleEnabled ? (
+        <Section
+          title="Что бы сказал Кабан"
+          subtitle="Живая реплика через Gemini по ситуации — без шаблонов и пафоса. Учитывает Воина, Жрицу, Колдунью и правдивость Кабана."
+          style={{ borderTop: 0, paddingTop: 10 }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+            {KABAN_SAY_MODES.map((m) => {
+              const active = sayMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={sayBusy}
+                  aria-pressed={active}
+                  onClick={() => { setSayMode(m.id); setSayError(''); }}
+                  style={{
+                    minHeight: 34,
+                    padding: '6px 11px',
+                    borderRadius: 'var(--r-1)',
+                    border: active ? '1px solid var(--fg)' : '1px solid var(--rule)',
+                    background: active ? 'var(--surface-hi)' : 'var(--bg)',
+                    color: active ? 'var(--fg)' : 'var(--fg-muted)',
+                    fontSize: 13,
+                    fontWeight: active ? 600 : 400,
+                    cursor: sayBusy ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <form
+            onSubmit={(e) => { e.preventDefault(); generateSay(); }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+          >
+            <input
+              type="text"
+              className="ui-input"
+              placeholder={currentModeObj.placeholder}
+              aria-label="Ситуация или про кого (необязательно)"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              maxLength={260}
+              disabled={sayBusy}
+            />
+
+            <Btn variant="prim" type="submit" disabled={sayBusy} style={{ width: '100%' }}>
+              {sayBusy ? 'Кабан думает…' : (sayLine ? 'Сказать по-другому' : 'Сказать')}
+            </Btn>
+          </form>
+
+          {needPin && (
+            <form
+              onSubmit={confirmPin}
+              style={{
+                marginTop: 10,
+                padding: '10px 12px',
+                borderRadius: 'var(--r-2)',
+                background: 'var(--surface)',
+                border: '1px solid var(--rule)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ fontSize: 13.5, color: 'var(--fg-muted)' }}>
+                Введи пин-код один раз — он общий с гаданием и рисованием.
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  placeholder="Пин-код…"
+                  value={pinDraft}
+                  onChange={(e) => setPinDraft(e.target.value)}
+                  className="ui-input t-num"
+                  style={{ flex: 1 }}
+                />
+                <Btn variant="prim" size="sm" type="submit" disabled={!pinDraft.trim()}>Открыть</Btn>
+              </div>
+            </form>
+          )}
+
+          {sayError && (
+            <div role="alert" style={{ marginTop: 10, fontSize: 13.5, color: 'var(--danger-hi)', lineHeight: 1.4 }}>
+              {sayError}
+            </div>
+          )}
+
+          {sayLine && (
+            <div style={{
+              marginTop: 12,
+              padding: '14px 16px',
+              borderRadius: 'var(--r-2)',
+              background: 'var(--surface)',
+              border: '1px solid var(--rule)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}>
+              <div style={{ fontSize: 16, lineHeight: 1.55, color: 'var(--fg)', overflowWrap: 'anywhere' }}>
+                {sayLine}
+              </div>
+              {imageGenEnabled && typeof openArtStudio === 'function' && (
+                <div>
+                  <Btn
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => openArtStudio({
+                      mode: 'scene',
+                      style: 'scratch',
+                      allowStyleChoice: true,
+                      editableSubject: true,
+                      allowVoice: true,
+                      title: 'Зарисовать сцену',
+                      subject: topic.trim() ? `${topic.trim()}. ${sayLine}` : sayLine,
+                      artKey: 'scene:' + Date.now(),
+                    })}
+                  >
+                    <Icon name="image" size={15} /> Нарисовать это
+                  </Btn>
+                </div>
+              )}
+            </div>
+          )}
+        </Section>
+      ) : (
+        <Section
+          title="Что бы сказал Кабан"
+          subtitle="Доступно на основном сайте в облаке (здесь нет сервера Gemini)."
+          style={{ borderTop: 0, paddingTop: 10 }}
+        />
+      )}
 
       {imageGenEnabled && typeof openArtStudio === 'function' && (
         <Section
           title="Зарисовать момент"
-          subtitle="Быстрый кадр в чат партии — текстом или голосом."
+          subtitle="Быстрый кадр в чат партии — текстом или голосом. Можно упоминать Воина, Жрицу, Колдунью или весь отряд."
         >
           <Btn
             variant="sec"
@@ -248,54 +447,33 @@ const WordPage = ({
           </Btn>
           {recentScenes.length > 0 && (
             <div className="art-strip">
-              {recentScenes.map((sc) => (
-                <button
-                  key={sc.key}
-                  type="button"
-                  className="art-thumb-btn"
-                  onClick={() => openArtStudio({
-                    mode: 'scene',
-                    style: sc.style,
-                    allowStyleChoice: true,
-                    editableSubject: true,
-                    allowVoice: true,
-                    title: 'Зарисовать момент',
-                    subject: sc.subject,
-                    artKey: sc.key,
-                  })}
-                  aria-label={sc.subject ? 'Открыть кадр: ' + sc.subject : 'Открыть сохранённый кадр'}
-                >
-                  <img src={sc.url} alt="" className="art-thumb-img" />
-                </button>
-              ))}
+              {recentScenes.map((sc) => {
+                const styleLabel = sc.style === 'scratch' ? 'нацарапано Кабаном' : 'мрачный кадр';
+                return (
+                  <button
+                    key={sc.key}
+                    type="button"
+                    className="art-thumb-btn"
+                    onClick={() => openArtStudio({
+                      mode: 'scene',
+                      style: sc.style,
+                      allowStyleChoice: true,
+                      editableSubject: true,
+                      allowVoice: true,
+                      title: 'Зарисовать момент',
+                      subject: sc.subject,
+                      artKey: sc.baseKey,
+                    })}
+                    aria-label={sc.subject ? `Открыть кадр (${styleLabel}): ${sc.subject}` : `Открыть сохранённый кадр (${styleLabel})`}
+                  >
+                    <img src={sc.url} alt="" className="art-thumb-img" />
+                  </button>
+                );
+              })}
             </div>
           )}
         </Section>
       )}
-
-      <Section
-        title="Поболтать с Серым"
-        subtitle="Готовые реплики невпопад: поговорить с камнем, обсудить погоду, похвалить бога."
-      >
-        <div style={{
-          minHeight: 72,
-          padding: '14px 16px',
-          borderRadius: 'var(--r-2)',
-          background: 'var(--surface)',
-          border: '1px solid var(--rule)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-        }}>
-          <Icon name="nav-grey" size={24} color="var(--fg-muted)" />
-          <span style={{ fontSize: 16, lineHeight: 1.5, color: talk ? 'var(--fg)' : 'var(--fg-faint)' }}>
-            {talk || 'Кабан почешет затылок и что-нибудь скажет…'}
-          </span>
-        </div>
-        <Btn variant="sec" onClick={sayTalk} style={{ width: '100%', marginTop: 12 }}>
-          Сказать что-нибудь
-        </Btn>
-      </Section>
 
       <Section title="Фразы в карман">
         <div style={{ display: 'flex', flexDirection: 'column' }}>

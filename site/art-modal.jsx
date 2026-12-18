@@ -9,6 +9,11 @@ const ART_STYLES = [
 
 const ART_MAX_REC_SEC = 15;
 
+function resolveLegacySlot(store, rec, fallbackStyle) {
+  const ls = store.getArtVariantStyle(rec);
+  return (ls === 'scratch' || ls === 'grim') ? ls : fallbackStyle;
+}
+
 function pickArtRecorderMime() {
   if (typeof window === 'undefined' || typeof window.MediaRecorder === 'undefined') return '';
   if (typeof window.MediaRecorder.isTypeSupported !== 'function') return '';
@@ -39,7 +44,8 @@ const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
   const [statusMsg, setStatusMsg] = React.useState('');
   const [previewUrl, setPreviewUrl] = React.useState('');
   const [previewBlob, setPreviewBlob] = React.useState(null);
-  const [activeKey, setActiveKey] = React.useState('');
+  const [baseKey, setBaseKey] = React.useState('');
+  const [variants, setVariants] = React.useState({});
   const [needPin, setNeedPin] = React.useState(false);
   const [pinDraft, setPinDraft] = React.useState('');
 
@@ -54,7 +60,19 @@ const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
 
   const busyRef = React.useRef(false);
   const urlRef = React.useRef('');
+  const variantsRef = React.useRef({});
+  variantsRef.current = variants;
+  const activeReqIdRef = React.useRef(null);
+  const requestRef = React.useRef(request);
+  requestRef.current = request;
   const reqId = request ? request._id : null;
+
+  const allowStyleChoice = Boolean(request && request.allowStyleChoice);
+  const activeSlot = allowStyleChoice ? style : '_single';
+  const activeRecord = variants[activeSlot] || null;
+  const activeKey =
+    (activeRecord && activeRecord.key) ||
+    (window.ArtStore && baseKey ? window.ArtStore.getStyledArtKey(baseKey, style, allowStyleChoice) : baseKey);
 
   const replacePreview = React.useCallback((blob) => {
     if (urlRef.current) {
@@ -97,41 +115,96 @@ const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
 
   // Загрузка состояния при открытии нового запроса
   React.useEffect(() => {
-    if (!open || !request) {
+    activeReqIdRef.current = open ? reqId : null;
+    if (!open || !requestRef.current) {
       recCancelRef.current = true;
       stopRec();
+      setVariants({});
       return;
     }
     let alive = true;
-    setStyle(request.style || 'scratch');
-    setSubject(request.subject || '');
+    const req = requestRef.current;
+    const store = window.ArtStore;
+    const initialStyle = req.style || 'scratch';
+    const fallbackChoiceStyle = (initialStyle === 'grim' || initialStyle === 'scratch') ? initialStyle : 'scratch';
+    const initialBase = (req.artKey && store) ? store.getBaseArtKey(req.artKey) : (req.artKey || '');
+
+    setStyle(initialStyle);
+    setSubject(req.subject || '');
     setError('');
     setStatusMsg('');
     setBusy(false);
     busyRef.current = false;
     setNeedPin(false);
     setPinDraft('');
-    setActiveKey(request.artKey || '');
-    replacePreview(null);
+    setBaseKey(initialBase);
+    setVariants({});
 
-    if (request.artKey && window.ArtStore) {
-      window.ArtStore.getArt(request.artKey).then((rec) => {
-        if (!alive || !rec || !rec.blob) return;
-        replacePreview(rec.blob);
-        if (rec.meta && rec.meta.style && request.allowStyleChoice) {
-          setStyle(rec.meta.style);
-        }
-        if (rec.meta && rec.meta.subject && !request.subject && request.editableSubject) {
-          setSubject(rec.meta.subject);
-        }
-      });
+    if (initialBase && store) {
+      if (req.allowStyleChoice) {
+        Promise.all([
+          store.getArt(initialBase + ':scratch'),
+          store.getArt(initialBase + ':grim'),
+          store.getArt(initialBase),
+        ]).then(([scratchRec, grimRec, legacyRec]) => {
+          if (!alive) return;
+          const nextVariants = {};
+          if (legacyRec && legacyRec.blob) {
+            const legacySlot = resolveLegacySlot(store, legacyRec, fallbackChoiceStyle);
+            nextVariants[legacySlot] = legacyRec;
+          }
+          if (scratchRec && scratchRec.blob) nextVariants.scratch = scratchRec;
+          if (grimRec && grimRec.blob) nextVariants.grim = grimRec;
+          setVariants(nextVariants);
+
+          let chosenStyle = initialStyle;
+          if (req.preferExistingStyle && !nextVariants[initialStyle]) {
+            const sRec = nextVariants.scratch;
+            const gRec = nextVariants.grim;
+            if (sRec && gRec) {
+              chosenStyle = (gRec.updatedAt || 0) >= (sRec.updatedAt || 0) ? 'grim' : 'scratch';
+            } else if (gRec) {
+              chosenStyle = 'grim';
+            } else if (sRec) {
+              chosenStyle = 'scratch';
+            }
+            if (chosenStyle !== initialStyle) setStyle(chosenStyle);
+          }
+
+          if (!req.subject && req.editableSubject) {
+            const subjRec = nextVariants[chosenStyle] || nextVariants.grim || nextVariants.scratch;
+            if (subjRec && subjRec.meta && subjRec.meta.subject) {
+              setSubject(subjRec.meta.subject);
+            }
+          }
+        }).catch(() => {});
+      } else {
+        store.getArt(initialBase).then((rec) => {
+          if (!alive || !rec || !rec.blob) return;
+          setVariants({ _single: rec });
+          if (rec.meta && rec.meta.subject && !req.subject && req.editableSubject) {
+            setSubject(rec.meta.subject);
+          }
+        }).catch(() => {});
+      }
     }
 
     return () => { alive = false; };
-  }, [open, reqId, request, replacePreview, stopRec]);
+  }, [open, reqId, stopRec]);
+
+  // Единая точка синхронизации активного Object URL (в памяти одновременно не больше одной ссылки)
+  React.useEffect(() => {
+    if (!open) {
+      replacePreview(null);
+      return;
+    }
+    const rec = variants[activeSlot];
+    replacePreview(rec && rec.blob ? rec.blob : null);
+  }, [open, activeSlot, variants, replacePreview]);
 
   const runGenerate = async (opts) => {
-    if (!request || busyRef.current) return;
+    const req = requestRef.current;
+    if (!req || busyRef.current) return;
     const store = window.ArtStore;
     if (!store) return;
 
@@ -149,6 +222,14 @@ const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
       return;
     }
 
+    const targetReqId = reqId;
+    const targetStyle = style;
+    const targetAllowChoice = Boolean(req.allowStyleChoice);
+    const targetSlot = targetAllowChoice ? targetStyle : '_single';
+    const currentBase = baseKey || (req.artKey ? store.getBaseArtKey(req.artKey) : '') || ('scene:' + Date.now());
+    const targetKey = store.getStyledArtKey(currentBase, targetStyle, targetAllowChoice);
+    const fallbackChoiceStyle = (req.style === 'grim' || req.style === 'scratch') ? req.style : 'scratch';
+
     busyRef.current = true;
     setBusy(true);
     setError('');
@@ -157,44 +238,61 @@ const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
 
     try {
       const data = await store.requestDraw({
-        mode: request.mode || 'scene',
-        style,
+        mode: req.mode || 'scene',
+        style: targetStyle,
         subject: cleanSubject,
-        extra: request.extra || '',
-        aspectRatio: request.aspectRatio,
+        extra: req.extra || '',
+        aspectRatio: req.aspectRatio,
         audioBase64: useAudio ? opts.audioBase64 : '',
         audioMimeType: useAudio ? opts.audioMimeType : '',
         pin: pinToUse,
       });
 
       const finalSubject = data.transcript || cleanSubject;
-      if (finalSubject && request.editableSubject) setSubject(finalSubject);
-
       const compressed = await store.compressBase64Image(data.imageBase64, data.mimeType || 'image/jpeg', 960);
-      const saveKey = activeKey || request.artKey || `scene:${Date.now()}`;
-      setActiveKey(saveKey);
-
-      await store.saveArt(saveKey, compressed, {
-        mode: request.mode || 'scene',
-        style,
+      const meta = {
+        mode: req.mode || 'scene',
+        style: targetStyle,
         subject: finalSubject,
-        title: request.title || 'Иллюстрация Кабана',
+        title: req.title || 'Иллюстрация Кабана',
         model: data.model || '',
-      }).catch(() => {});
+      };
 
-      replacePreview(compressed);
-      if (typeof onSaved === 'function') onSaved(saveKey);
-      setStatusMsg('Сохранено в памяти браузера.');
+      await store.saveArt(targetKey, compressed, meta).catch(() => {});
+
+      // Удаляем устаревший немаркированный ключ ТОЛЬКО если он относился к тому же стилю
+      if (targetAllowChoice && targetKey !== currentBase) {
+        try {
+          const legacyRec = await store.getArt(currentBase);
+          if (legacyRec && resolveLegacySlot(store, legacyRec, fallbackChoiceStyle) === targetStyle) {
+            await store.deleteArt(currentBase);
+          }
+        } catch (e) {}
+      }
+
+      if (typeof onSaved === 'function') onSaved(targetKey);
+      if (activeReqIdRef.current !== targetReqId) return;
+
+      if (finalSubject && req.editableSubject) setSubject(finalSubject);
+      setBaseKey(currentBase);
+      const savedRecord = { key: targetKey, blob: compressed, meta, updatedAt: Date.now() };
+      const hasOther = targetAllowChoice && Boolean(variantsRef.current[targetStyle === 'scratch' ? 'grim' : 'scratch']);
+      setVariants((prev) => ({ ...prev, [targetSlot]: savedRecord }));
+      setStatusMsg(hasOther ? 'Сохранено — оба стиля хранятся отдельно.' : 'Сохранено в памяти браузера.');
     } catch (err) {
-      if (err && err.authRequired) {
-        setNeedPin(true);
-        setError('Неверный пин-код — введи ещё раз.');
-      } else {
-        setError((err && err.message) || 'Не удалось нарисовать картинку.');
+      if (activeReqIdRef.current === targetReqId) {
+        if (err && err.authRequired) {
+          setNeedPin(true);
+          setError('Неверный пин-код — введи ещё раз.');
+        } else {
+          setError((err && err.message) || 'Не удалось нарисовать картинку.');
+        }
       }
     } finally {
       busyRef.current = false;
-      setBusy(false);
+      if (activeReqIdRef.current === targetReqId) {
+        setBusy(false);
+      }
     }
   };
 
@@ -296,11 +394,31 @@ const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
   };
 
   const handleDelete = async () => {
-    if (!activeKey || !window.ArtStore) return;
-    await window.ArtStore.deleteArt(activeKey);
-    replacePreview(null);
+    if (!activeRecord || !window.ArtStore) return;
+    const store = window.ArtStore;
+    const targetSlot = activeSlot;
+    const targetStyle = style;
+    const keyToDelete = activeRecord.key;
+    const currentBase = baseKey;
+    const fallbackChoiceStyle = (request && (request.style === 'grim' || request.style === 'scratch')) ? request.style : 'scratch';
+
+    await store.deleteArt(keyToDelete);
+    if (allowStyleChoice && currentBase && keyToDelete !== currentBase) {
+      try {
+        const legacyRec = await store.getArt(currentBase);
+        if (legacyRec && resolveLegacySlot(store, legacyRec, fallbackChoiceStyle) === targetStyle) {
+          await store.deleteArt(currentBase);
+        }
+      } catch (e) {}
+    }
+
+    setVariants((prev) => {
+      const next = { ...prev };
+      delete next[targetSlot];
+      return next;
+    });
     setStatusMsg('Картинка удалена.');
-    if (typeof onSaved === 'function') onSaved(activeKey);
+    if (typeof onSaved === 'function') onSaved(keyToDelete);
   };
 
   if (!open || !request) return null;
@@ -313,13 +431,14 @@ const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             {ART_STYLES.map((st) => {
               const active = style === st.id;
+              const hasSaved = Boolean(variants[st.id]);
               return (
                 <button
                   key={st.id}
                   type="button"
                   disabled={busy}
                   aria-pressed={active}
-                  onClick={() => setStyle(st.id)}
+                  onClick={() => { setStyle(st.id); setError(''); setStatusMsg(''); }}
                   style={{
                     padding: '9px 10px',
                     borderRadius: 'var(--r-1)',
@@ -330,7 +449,14 @@ const ArtStudioModal = ({ open, request, onClose, onSaved, pinRequired }) => {
                     cursor: busy ? 'not-allowed' : 'pointer',
                   }}
                 >
-                  <div style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.25 }}>{st.label}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.25 }}>{st.label}</span>
+                    {hasSaved && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 600, color: 'var(--ok)', flex: 'none' }}>
+                        <Icon name="check" size={12} /> есть
+                      </span>
+                    )}
+                  </div>
                   <div style={{ fontSize: 12, color: 'var(--fg-muted)', marginTop: 2, lineHeight: 1.3 }}>{st.hint}</div>
                 </button>
               );

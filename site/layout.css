@@ -616,11 +616,41 @@
   max-height: none;
 }
 
-/* ---------- РЫБАЛКА У ВОДЫ ---------- */
-.fish-scene {
+.art-thumb-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.art-thumb-pair .art-thumb-btn {
+  position: relative;
+}
+
+.art-thumb-pair .art-thumb-img {
+  aspect-ratio: 4 / 3;
+  max-height: none;
+}
+
+.art-thumb-tag {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(15, 20, 21, 0.8);
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  pointer-events: none;
+}
+
+/* ---------- РЫБАЛКА У ВОДЫ (вид от первого лица, Canvas) ---------- */
+.fish-scene-fp {
   position: relative;
   width: 100%;
-  height: 150px;
+  height: clamp(210px, 34dvh, 270px);
   border-radius: var(--r-2);
   border: 1px solid var(--rule);
   overflow: hidden;
@@ -629,39 +659,8 @@
   transition: border-color 160ms ease;
 }
 
-.fish-bobber {
-  transform: translate(160px, 82px);
-  transition: transform 140ms ease;
-}
-
-.fish-bobber.is-idle {
-  animation: fish-float 2.4s ease-in-out infinite;
-}
-
-.fish-bobber.is-nibble {
-  animation: fish-dip 0.34s ease-in-out infinite;
-}
-
-.fish-bobber.is-bite {
-  transform: translate(160px, 98px);
-}
-
-@keyframes fish-float {
-  0%, 100% { transform: translate(160px, 82px); }
-  50% { transform: translate(160px, 85px); }
-}
-
-@keyframes fish-dip {
-  0%, 100% { transform: translate(160px, 82px); }
-  50% { transform: translate(160px, 89px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fish-bobber.is-idle,
-  .fish-bobber.is-nibble {
-    animation: none !important;
-  }
-  .fish-bobber {
-    transition: none !important;
-  }
+.fish-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }

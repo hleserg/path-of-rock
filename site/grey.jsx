@@ -930,11 +930,14 @@ const GreyPage = ({
                     size="sm"
                     onClick={() => openArtStudio({
                       mode: 'vision',
-                      style: 'vision',
-                      allowStyleChoice: false,
-                      title: 'Видение в трещинах Серого',
-                      subject: omenSession.question ? (omenSession.question + ' — ' + omenSession.line) : omenSession.line,
-                      extra: 'Камень ' + currentOmen.land,
+                      style: 'grim',
+                      allowStyleChoice: true,
+                      editableSubject: true,
+                      title: 'Сцена гадания',
+                      subject: omenSession.question
+                        ? `Вопрос: ${omenSession.question}. Ответ Кабана: ${omenSession.line}`
+                        : omenSession.line,
+                      extra: `Исход гадания: камень ${currentOmen.land} (${currentOmen.verdict.toLowerCase()}).`,
                       artKey: 'vision:' + omenSession.runId,
                     })}
                   >
